@@ -1378,15 +1378,42 @@ function pane(slot, list, seq, ctx, own) {
   const sv = el("button", null, "📌"); sv.title = "Lưu khung đang xem làm vùng crop của ô này"; sv.style.display = canWrite ? "" : "none";
   sv.onclick = () => {
     const d = cur(); if (!d || !edOK()) return; const W = body.clientWidth, H = body.clientHeight, cl = (x) => Math.max(0, Math.min(1, x));
-    const box = [cl(-v.x / v.s / natW), cl(-v.y / v.s / natH), cl((W - v.x) / v.s / natW), cl((H - v.y) / v.s / natH)].map((x) => Math.round(x * 1e4) / 1e4);
-    if (setSlotView(ctx.id, slot, { doc: d.doc, page: d.page, box, mk: d.mk })) { status("Đã lưu vùng đang xem cho ô này", 2500); showCtx(null, true); }
+    // trang nằm giữa ô: trang chính, hoặc một trang lân cận đã kéo tới
+    const cx = (W / 2 - v.x) / v.s, cy = (H / 2 - v.y) / v.s;
+    let t = { doc: d.doc, page: d.page, mk: d.mk, x: 0, y: 0, w: natW, h: natH };
+    if (!(cx >= 0 && cx <= natW && cy >= 0 && cy <= natH)) { const n = nbs.find((q) => cx >= q.x && cx <= q.x + q.w && cy >= q.y && cy <= q.y + q.h); if (n) t = { doc: n.p.it.doc, page: n.p.it.page, x: n.x, y: n.y, w: n.w, h: n.h }; }
+    const box = [cl((-v.x / v.s - t.x) / t.w), cl((-v.y / v.s - t.y) / t.h), cl(((W - v.x) / v.s - t.x) / t.w), cl(((H - v.y) / v.s - t.y) / t.h)].map((x) => Math.round(x * 1e4) / 1e4);
+    if (setSlotView(ctx.id, slot, { doc: t.doc, page: t.page, box, mk: t.mk })) { status(t.doc === d.doc && t.page === d.page ? "Đã lưu vùng đang xem cho ô này" : "Đã lưu trang mới cho ô này", 2500); showCtx(null, true); }
+  };
+  /* trang lân cận theo bố cục gốc: kéo (pan) ra ngoài trang đang xem để thấy các bản vẽ bên cạnh */
+  let nbs = [];
+  const nbLoad = (n) => {
+    const it = n.p.it, put = (u) => { if (n.box.isConnected) n.im.src = u; };
+    if (n.p.img && n.p.img.src && n.p.level > 0) put(n.p.img.src);
+    if (it.thumb && it.kind !== "pdf") loadImg(n.w * v.s > 500 && it.src ? it.src : it.thumb, put);
+    else winPage(it.doc, it.page, 700).then((r) => put(r.url)).catch(() => {});
+  };
+  const nbLazy = () => { const W = body.clientWidth, H = body.clientHeight; for (const n of nbs) { if (n.on) continue; const sx = v.x + n.x * v.s, sy = v.y + n.y * v.s; if (sx + n.w * v.s < -80 || sx > W + 80 || sy + n.h * v.s < -80 || sy > H + 80) continue; n.on = true; nbLoad(n); } };
+  const nbBuild = (d) => {
+    nbs = []; const pe = pageEls.find((p) => p.it.doc === d.doc && p.it.page === d.page); if (!pe) return;
+    const c = pe.it, k = natW / c.w, R = { x0: c.x - 3 * c.w, x1: c.x + 4 * c.w, y0: c.y - 2.5 * c.h, y1: c.y + 3.5 * c.h };
+    const cand = pageEls.filter((p) => p !== pe && p.it.kind !== "sheet" && p.it.x < R.x1 && p.it.x + p.it.w > R.x0 && p.it.y < R.y1 && p.it.y + p.it.h > R.y0)
+      .sort((a, b) => Math.hypot(a.it.x - c.x, a.it.y - c.y) - Math.hypot(b.it.x - c.x, b.it.y - c.y)).slice(0, 40);
+    for (const p of cand) {
+      const n = { p, x: (p.it.x - c.x) * k, y: (p.it.y - c.y) * k, w: p.it.w * k, h: p.it.h * k, box: el("div", "pwnb"), im: el("img") };
+      Object.assign(n.box.style, { left: n.x + "px", top: n.y + "px", width: n.w + "px", height: n.h + "px" });
+      n.im.draggable = false; n.box.appendChild(n.im); n.box.appendChild(el("span", "pn", p.it.page + "/" + ((board.docs[p.it.doc] || {}).pages || "?")));
+      n.box.title = ((board.docs[p.it.doc] || {}).name || "") + " · tr." + p.it.page + " – kéo tới giữa ô rồi bấm 📌 để lưu trang này cho ô";
+      inner.insertBefore(n.box, inner.firstChild); nbs.push(n);
+    }
+    nbLazy();
   };
   h.append(prev, t, next, sv, pk, ad, rs, go); body.appendChild(inner); w.append(h, body);
   rs.style.display = own && canWrite ? "" : "none";
   const cur = () => list[k];
   const tagPg = (d) => d.mk === "tag" || pageIsTag(d.doc, d.page);
   let raf = 0, lastS = 0;
-  const ap = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; inner.style.transform = `translate3d(${v.x}px,${v.y}px,0) scale(${v.s})`; if (v.s !== lastS) { lastS = v.s; inner.style.setProperty("--inv", (1 / v.s).toFixed(4)); } }); };
+  const ap = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; inner.style.transform = `translate3d(${v.x}px,${v.y}px,0) scale(${v.s})`; if (v.s !== lastS) { lastS = v.s; inner.style.setProperty("--inv", (1 / v.s).toFixed(4)); } if (nbs.length) nbLazy(); }); };
   const fitBox = (bx, mode) => {
     const W = body.clientWidth || 400, H = body.clientHeight || 260; let x0 = 0, y0 = 0, x1 = 1, y1 = 1;
     if (bx && bx.length) { x0 = Math.min(...bx.map((b) => b[0])); y0 = Math.min(...bx.map((b) => b[1])); x1 = Math.max(...bx.map((b) => b[2])); y1 = Math.max(...bx.map((b) => b[3])); }
@@ -1416,7 +1443,7 @@ function pane(slot, list, seq, ctx, own) {
       if (doc && doc.kind === "img") { const im = new Image(); im.src = cache.get(doc.path) || await src.blobUrl(doc.path); await im.decode(); node = im; natW = im.naturalWidth; natH = im.naturalHeight; }
       else { const r = await winPage(d.doc, d.page, 1100); node = r.img; natW = r.w; natH = r.h; upgrade = true; }
       if (seq !== picSeq) return;
-      inner.innerHTML = ""; node.className = "pwimg"; node.draggable = false; inner.style.width = natW + "px"; inner.style.height = natH + "px"; inner.appendChild(node);
+      inner.innerHTML = ""; node.className = "pwimg"; node.draggable = false; inner.style.width = natW + "px"; inner.style.height = natH + "px"; inner.appendChild(node); nbBuild(d);
       if (upgrade) winPage(d.doc, d.page, 2600).then((r) => { if (seq === picSeq && cur() === d && node.isConnected && node.src !== r.url) { const im = r.img; im.className = "pwimg"; im.draggable = false; node.replaceWith(im); node = im; } }).catch(() => {});
       pins(); fit();
       picRedraws.push((refit) => { if (inner.isConnected && cur() === d) { pins(); if (refit) fit(); } });

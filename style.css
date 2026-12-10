@@ -381,3 +381,8 @@ body:has(#wv:not(.hidden)) #drawbar{display:none}
 #wbsList .wp.cur{background:#dbeafe;border-radius:6px}
 #wbsList .wp .tt{padding-right:40px}
 #selbar .selhint{color:#64748b;font-size:12px;margin:0 4px}
+/* trang lân cận trong 3 ô xem (kéo ra ngoài trang đang xem) */
+#wv .pwnb{position:absolute;background:#fff;box-shadow:0 0 0 1px #cbd5e1;opacity:.92;pointer-events:none}
+#wv .pwnb img{display:block;width:100%;height:100%;-webkit-user-drag:none;user-select:none}
+#wv .pwnb .pn{position:absolute;right:0;bottom:0;background:#334155;color:#fff;font-size:calc(11px * var(--inv,1));padding:0 4px}
+#wv .pwimg{position:relative;box-shadow:0 0 0 2px #2563eb}
