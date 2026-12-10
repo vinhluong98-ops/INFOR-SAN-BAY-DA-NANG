@@ -1247,6 +1247,14 @@ function slotView(id, slot) {
   return null;
 }
 function setSlotView(id, slot, val) { if (!edOK()) return false; const st = wbsState(id); st.view = st.view || {}; st.view[slot] = val; touchSt(st); queueSave(); return true; }
+// trang đã xoá khỏi từng ô (nút 🗑): mảng "doc#page"; của mình ưu tiên, chưa có thì theo người khác
+function slotHide(id, slot) {
+  const m = me && notes[me.email] && notes[me.email].wbs && notes[me.email].wbs[id];
+  if (m && m.hide && m.hide[slot] !== undefined) return m.hide[slot] || [];
+  for (const d of Object.values(notes)) { const r = d.wbs && d.wbs[id]; if (r && r.hide && r.hide[slot]) return r.hide[slot]; }
+  return [];
+}
+function setSlotHide(id, slot, arr) { if (!edOK()) return false; const st = wbsState(id); st.hide = st.hide || {}; st.hide[slot] = arr; touchSt(st); queueSave(); return true; }
 function pageIsTag(doc, page) { const E = markIndex().get(rgKey(doc, page)); return !!(E && E.tag); }
 function uniqPages(list) { const s = new Set(), o = []; for (const d of list) { const k = rgKey(d.doc, d.page); if (!s.has(k)) { s.add(k); o.push(d); } } return o; }
 // tài liệu thuộc bộ DD (TKKT / DD): theo đường dẫn file, vd ".../TKKT_DD/...", "1F1.5 - DD 1st Submission.pdf"
@@ -1367,9 +1375,10 @@ function showCtx(ctx, keep) {
   picRedraws = []; W.classList.toggle("mkedit", mkEdit);
   for (const slot of ["board", "w1", "w2"]) {
     // hình đã lưu (📌 / ⊹) đứng đầu, ◀ ▶ vẫn lướt được các trang mặc định còn lại
-    const v = slotView(ctx.id, slot), list = v ? [viewItem(v)].concat(D[slot].filter((d) => !(d.doc === v.doc && d.page === v.page))) : D[slot];
+    const v = slotView(ctx.id, slot), hid = new Set(slotHide(ctx.id, slot));
+    const list = (v ? [viewItem(v)].concat(D[slot].filter((d) => !(d.doc === v.doc && d.page === v.page))) : D[slot]).filter((d) => !hid.has(rgKey(d.doc, d.page)));
     const host = W.querySelector(`.wvp[data-slot="${slot}"]`); host.innerHTML = "";
-    host.appendChild(pane(slot, list, seq, ctx, !!v));
+    host.appendChild(pane(slot, list, seq, ctx, !!v || hid.size > 0));
   }
   wvShow();
 }
@@ -1434,7 +1443,8 @@ function pane(slot, list, seq, ctx, own) {
     inner.insertBefore(frag, inner.firstChild);
     nbLazy();
   };
-  h.append(prev, t, next, sv, pk, ad, rs, go); body.appendChild(inner); w.append(h, body);
+  const dl = el("button", null, "🗑"); dl.title = "Xoá trang đang xem khỏi ô này (↺ để lấy lại)"; dl.style.display = canWrite ? "" : "none";
+  h.append(prev, t, next, sv, pk, ad, dl, rs, go); body.appendChild(inner); w.append(h, body);
   rs.style.display = own && canWrite ? "" : "none";
   const cur = () => list[k];
   const tagPg = (d) => d.mk === "tag" || pageIsTag(d.doc, d.page);
@@ -1462,7 +1472,7 @@ function pane(slot, list, seq, ctx, own) {
   };
   const load = async () => {
     const many = list.length > 1; prev.style.display = next.style.display = t.style.display = many ? "" : "none";
-    if (!list.length) { go.style.display = "none"; inner.innerHTML = ""; inner.style.transform = ""; inner.appendChild(el("div", "pwload wrap", canWrite ? "Ô trống. Bấm ⊹ rồi kéo khung trên bố cục gốc để lấy hình vào ô này." : "Ô trống.")); return; }
+    if (!list.length) { go.style.display = dl.style.display = "none"; inner.innerHTML = ""; inner.style.transform = ""; inner.appendChild(el("div", "pwload wrap", canWrite ? "Ô trống. Bấm ⊹ rồi kéo khung trên bố cục gốc để lấy hình vào ô này." : "Ô trống.")); return; }
     const d = cur(); go.style.display = ""; t.textContent = k + 1 + "/" + list.length; prev.disabled = k === 0; next.disabled = k === list.length - 1;
     inner.innerHTML = ""; inner.style.transform = ""; inner.appendChild(el("div", "pwload", "Đang tải hình…"));
     let node, upgrade = false;
@@ -1492,7 +1502,14 @@ function pane(slot, list, seq, ctx, own) {
   prev.onclick = () => { if (k > 0) { k--; load(); } }; next.onclick = () => { if (k < list.length - 1) { k++; load(); } };
   pk.onclick = () => pickSlot(ctx, slot);
   ad.onclick = () => { if (!edOK()) return; addMode = !addMode; ad.classList.toggle("on", addMode); body.classList.toggle("adding", addMode); if (addMode) status("Kéo khung trong ô để đặt ký hiệu cho “" + dName(ctx.items[0]) + "”", 5000); };
-  rs.onclick = () => { setSlotView(ctx.id, slot, null); showCtx(null, true); };
+  rs.onclick = () => { setSlotView(ctx.id, slot, null); setSlotHide(ctx.id, slot, []); showCtx(null, true); };
+  // 🗑 xoá trang đang xem khỏi ô này (chỉ bỏ khỏi ô, không gỡ bản vẽ khỏi hạng mục; ↺ để lấy lại)
+  dl.onclick = () => {
+    const d = cur(); if (!d || !edOK()) return; const key = rgKey(d.doc, d.page), sv0 = slotView(ctx.id, slot);
+    if (sv0 && sv0.doc === d.doc && sv0.page === d.page) setSlotView(ctx.id, slot, null);
+    const arr = slotHide(ctx.id, slot).slice(); if (!arr.includes(key)) arr.push(key);
+    if (setSlotHide(ctx.id, slot, arr)) { status("Đã xoá trang khỏi ô " + slotNo(slot) + " · ↺ để lấy lại", 3000); showCtx(null, true); }
+  };
   go.onclick = () => { const d = cur(); wvFrom = { id: ctx.id, slot, doc: d.doc, page: d.page, mk: d.mk }; wvHide(true); renderSelBar(); goPage(d.doc, d.page, d.crop ? [d.crop] : ctx.items.flatMap((it) => boxesOn(it, d.doc, d.page)), true); };
   body.addEventListener("wheel", (e) => { e.preventDefault(); const r = body.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top, ns = Math.min(8, Math.max(0.004, v.s * Math.exp(-e.deltaY * 0.0015))); v.x = cx - (cx - v.x) * (ns / v.s); v.y = cy - (cy - v.y) * (ns / v.s); v.s = ns; ap(); }, { passive: false });
   body.addEventListener("pointerdown", (e) => {
