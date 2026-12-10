@@ -350,7 +350,8 @@ function getPdf(docId) {
   })();
   pdfDocs.set(docId, { promise });
   // giữ tối đa 6 file: 3 ô xem có thể mở 3 file khác nhau cùng lúc, cộng các file trên bảng
-  while (pdfDocs.size > 6) { const k = pdfDocs.keys().next().value; const e = pdfDocs.get(k); pdfDocs.delete(k); e.promise.then((p) => p.destroy()).catch(() => {}); }
+  // file bị đẩy ra chỉ đóng sau 60 s: chỗ khác có thể đang đọc dở (đóng ngay -> "Transport destroyed")
+  while (pdfDocs.size > 6) { const k = pdfDocs.keys().next().value; const e = pdfDocs.get(k); pdfDocs.delete(k); e.promise.then((p) => setTimeout(() => p.destroy(), 60000)).catch(() => {}); }
   return promise;
 }
 function dropHi(p) { if (p.canvas) { p.canvas.remove(); p.canvas = null; } p.hiW = 0; p.job = 0; }
@@ -1609,8 +1610,13 @@ async function revealPage(doc, page) {
 function ensureLoaded(s) {
   if (loadP.has(s.id)) return loadP.get(s.id);
   const p = (async () => {
-    try { if (s.kind === "xlsx") await loadSheets(s); else if (s.kind === "img") await loadImgMeta(s); else await loadPdfMeta(s); }
-    catch (e) { loadErr[s.id] = e.message || String(e); console.warn(e); }
+    const once = async () => { if (s.kind === "xlsx") await loadSheets(s); else if (s.kind === "img") await loadImgMeta(s); else await loadPdfMeta(s); };
+    try { await once(); }
+    catch (e) {
+      // file bị đóng giữa chừng: thử lại 1 lần, không ghi lỗi vĩnh viễn
+      try { if (/destroy|cancel/i.test(e.message || "")) await once(); else throw e; }
+      catch (e2) { loadErr[s.id] = e2.message || String(e2); console.warn(e2); }
+    }
     scheduleRebuild();
   })();
   loadP.set(s.id, p); return p;
@@ -1623,9 +1629,14 @@ async function loadImgMeta(s) {
   try { localStorage.setItem("pb_pm:" + s.path + "|" + (s.mt || ""), JSON.stringify(docMeta[s.id])); } catch (e) {}
 }
 async function loadPdfMeta(s) {
-  const pdf = await getPdf(s.id), n = Math.min(pdf.numPages, 300), sz = [];
-  for (let i = 1; i <= n; i++) { const v = (await pdf.getPage(i)).getViewport({ scale: 1 }); sz.push([r1(v.width * 0.3528), r1(v.height * 0.3528)]); }
-  docMeta[s.id] = { n: pdf.numPages, sz };
+  // đọc số trang + khổ trang bằng bản mở riêng, lần lượt từng file: không chiếm chỗ của getPdf (đang vẽ trang / 3 ô xem)
+  const run = async () => {
+    const buf = await cachedBytes(s.path), pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
+    try { const n = Math.min(pdf.numPages, 300), sz = []; for (let i = 1; i <= n; i++) { const v = (await pdf.getPage(i)).getViewport({ scale: 1 }); sz.push([r1(v.width * 0.3528), r1(v.height * 0.3528)]); } return { n: pdf.numPages, sz }; }
+    finally { pdf.destroy(); }
+  };
+  const r = countQ.then(run, run); countQ = r.catch(() => {});
+  docMeta[s.id] = await r;
   try { localStorage.setItem("pb_pm:" + s.path + "|" + (s.mt || ""), JSON.stringify(docMeta[s.id])); } catch (e) {}
 }
 let xlsxLib = null;

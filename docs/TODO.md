@@ -9,6 +9,8 @@ Cách làm: người dùng gửi điểm cần sửa theo đợt; Claude ghi và
 - [x] **#3 (10/12) Bố cục mặc định**: thêm cột **PHỐI CẢNH** (bộ concept / SD / 3D / scheme, và các file WBS đang dùng làm phối cảnh); cột **BẢN VẼ** rộng gấp đôi; các bộ DD xếp liền theo từng gói, theo mã khu (1F1.1, 1F1.2, 1F1.5), bộ chính trước "Dwg Schedule". Bỏ bản copy trùng (cùng tên + cùng dung lượng, hoặc trùng tên với file có sẵn) – ghi vào `dupes`. Người đã sửa độ rộng / vị trí cột trong "Bố cục của tôi" giữ nguyên cách của mình.
 - [x] (10/12) Bộ nhớ đệm PDF giữ 6 file (trước 3): 3 ô xem mở 3 file khác nhau làm ô 1 bị đóng giữa chừng; ô tự tải lại 1 lần nếu bị huỷ.
 
+- [x] **#7 (10/12) Bộ PDF trên bảng báo "Không đọc được file: Transport destroyed"** (sau khi xem 3 ô rồi về bố cục gốc): cột BẢN VẼ mới mở nhiều PDF cùng lúc, bộ nhớ đệm đóng file đang đọc dở và lỗi bị ghi nhớ. Nay đọc khổ trang bằng bản mở riêng, lần lượt; file bị đẩy khỏi bộ nhớ đệm chỉ đóng sau 60 s; lỗi đóng giữa chừng thì thử lại. Đã thử trên máy (xoá bộ nhớ khổ trang, mở 3 ô Gate 4 rồi về bố cục gốc): không bộ nào lỗi.
+
 ## Còn mở
 
 - [ ] **#4 Nút ↶ ↷ trên thanh công cụ vẽ** (hiện chỉ có trên thanh "Sửa bố cục"; Ctrl+Z / Ctrl+Y vẫn dùng được).
