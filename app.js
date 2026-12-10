@@ -266,7 +266,7 @@ async function openBoard() {
   src.json("_BOARD/index.json").then((d) => { index = d.pages; index.forEach((p) => { p.text = p.text.normalize("NFC"); p.n = normC(p.text); }); index.push(...pendingIdx); pendingIdx = []; $("#q").placeholder = `Tìm trong ${index.length} trang… (Ctrl+F)`; }).catch(() => status("Chưa có index.json – không tìm kiếm được", 5000));
   src.json("_BOARD/wbs.json").then((w) => { if (w && w.zones) { wbsBase = w; applyWbsEdits(); $("#btnWbs").classList.remove("hidden"); document.querySelector("[data-tab=wbs]").classList.remove("hidden"); renderWbs(); scheduleRebuild(); } }).catch(() => {});
   origReady = src.indexOriginals();
-  origReady.then(async () => { origDone = true; try { files = await src.files(); } catch (e) { files = []; } scheduleRebuild(); });
+  origReady.then(async () => { origDone = true; try { files = await src.files(); } catch (e) { files = []; } filesDone = true; scheduleRebuild(); });
   const cw = src.canWrite ? src.canWrite() : Promise.resolve(true);
   Promise.all([src.loadNotes(), cw]).then(([n, ok]) => {
     canWrite = ok; notes = n;
@@ -339,6 +339,8 @@ async function cachedBytes(path, onProg) {
 function getPdf(docId) {
   if (pdfDocs.has(docId)) { const e = pdfDocs.get(docId); pdfDocs.delete(docId); pdfDocs.set(docId, e); return e.promise; }
   const d = board.docs[docId];
+  // file chưa có trong danh sách (danh sách file trên Drive chưa tải xong): báo rõ, không ghi lỗi vĩnh viễn
+  if (!d) { const e = new Error("NODOC"); e.noDoc = docId; return Promise.reject(e); }
   const promise = (async () => {
     status(`Đang tải file gốc: ${d.name} …`, 0);
     try {
@@ -1467,14 +1469,22 @@ function pane(slot, list, seq, ctx, own) {
       if (doc && doc.kind === "img") { const im = new Image(); im.src = cache.get(doc.path) || await src.blobUrl(doc.path); await im.decode(); node = im; natW = im.naturalWidth; natH = im.naturalHeight; }
       else { const r = await winPage(d.doc, d.page, 1100); node = r.img; natW = r.w; natH = r.h; upgrade = true; }
       if (seq !== picSeq) return;
-      inner.innerHTML = ""; node.className = "pwimg"; node.draggable = false; inner.style.width = natW + "px"; inner.style.height = natH + "px"; inner.appendChild(node); nbBuild(d);
+      inner.innerHTML = ""; node.className = "pwimg"; node.draggable = false; inner.style.width = natW + "px"; inner.style.height = natH + "px"; inner.appendChild(node);
+      try { nbBuild(d); } catch (e2) { console.warn("trang lân cận:", e2); nbs = []; } // lỗi phần trang lân cận không được làm hỏng hình chính
       if (upgrade) winPage(d.doc, d.page, 2600).then((r) => { if (seq === picSeq && cur() === d && node.isConnected && node.src !== r.url) { const im = r.img; im.className = "pwimg"; im.draggable = false; node.replaceWith(im); node = im; } }).catch(() => {});
       pins(); fit();
       picRedraws.push((refit) => { if (inner.isConnected && cur() === d) { pins(); if (refit) fit(); } });
     } catch (e) {
       // file bị đóng giữa chừng (bộ nhớ đệm PDF đầy): tải lại 1 lần
       if (!load.retried && /cancel|destroy/i.test(e.message || "") && seq === picSeq) { load.retried = true; return load(); }
-      inner.innerHTML = ""; inner.appendChild(el("div", "pwload wrap", "Không tải được hình: " + (e.message || e)));
+      inner.innerHTML = "";
+      // danh sách file trên Drive chưa về: chờ, bảng dựng lại xong sẽ tự tải lại 3 ô
+      if (e.noDoc || !board.docs[d.doc]) {
+        if (!filesDone) { ctxWaitDocs = true; inner.appendChild(el("div", "pwload wrap", "Đang chờ danh sách file trên Drive… (tự tải lại)")); }
+        else inner.appendChild(el("div", "pwload wrap", "Không thấy file của trang này trên Drive (đã xoá / đổi tên?). Bấm ↺ để trả ô về mặc định, hoặc ◀ ▶ xem trang khác."));
+        return;
+      }
+      inner.appendChild(el("div", "pwload wrap", "Không tải được hình: " + (e.message || e)));
     }
   };
   prev.onclick = () => { if (k > 0) { k--; load(); } }; next.onclick = () => { if (k < list.length - 1) { k++; load(); } };
@@ -1521,6 +1531,7 @@ const MK = { red: ["#dc2626", "Cần sửa"], amber: ["#f59e0b", "Cần xem lạ
 const DROP_DIR = "02-INCOMING/00-CHUA LOC", IMG_RE = /^(jpe?g|png|webp|gif|bmp)$/;
 const hashStr = (s2) => { let h = 5381; for (let i = 0; i < s2.length; i++) h = ((h << 5) + h + s2.charCodeAt(i)) | 0; return Math.abs(h).toString(36); };
 const r1 = (v) => Math.round(v * 10) / 10;
+var filesDone = false; // danh sách file trên Drive đã về
 let files = [], origDone = false, docsAll = {}, SETS = new Map(), coll = {}, pendingIdx = [];
 const docMeta = {}, sheetCache = {}, loadP = new Map(), loadErr = {}, setEls = new Map();
 
@@ -1669,7 +1680,9 @@ function rebuildBoard() {
   board = { project: baseBoard.project, docs: docsAll, groups: lay.groups, sets: lay.sets, items: lay.items };
   build(); applySelection(); renderAnnotations();
   for (const st of board.sets) if (st.state === "need") ensureLoaded(st.s);
+  if (ctxWaitDocs && wvCtx) { ctxWaitDocs = false; showCtx(null, true); } // 3 ô đang chờ file: tải lại
 }
+var ctxWaitDocs = false;
 let rbT = 0;
 function scheduleRebuild() {
   clearTimeout(rbT);
