@@ -1428,7 +1428,7 @@ function pane(slot, list, seq, ctx, own) {
       const n = { p, x: (p.it.x - c.x) * k, y: (p.it.y - c.y) * k, w: p.it.w * k, h: p.it.h * k, box: el("div", "pwnb"), im: el("img") };
       Object.assign(n.box.style, { left: n.x + "px", top: n.y + "px", width: n.w + "px", height: n.h + "px" });
       const pn = el("span", "pn", p.it.page + "/" + ((board.docs[p.it.doc] || {}).pages || "?")); pn.style.fontSize = Math.max(4, n.w * 0.03) + "px";
-      n.im.draggable = false; n.box.append(n.im, pn);
+      n.im.draggable = false; n.im.decoding = "sync"; n.box.append(n.im, pn); // sync: không để trống ảnh khi đang zoom/pan
       frag.appendChild(n.box); nbs.push(n);
     }
     inner.insertBefore(frag, inner.firstChild);
@@ -1438,8 +1438,10 @@ function pane(slot, list, seq, ctx, own) {
   rs.style.display = own && canWrite ? "" : "none";
   const cur = () => list[k];
   const tagPg = (d) => d.mk === "tag" || pageIsTag(d.doc, d.page);
-  let raf = 0, lastS = 0;
-  const ap = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; inner.style.transform = `translate3d(${v.x}px,${v.y}px,0) scale(${v.s})`; if (v.s !== lastS) { lastS = v.s; inner.style.setProperty("--inv", (1 / v.s).toFixed(4)); } if (nbs.length) nbLazy(); }); };
+  let raf = 0, lastS = 0, invT = 0;
+  // --inv (độ dày nét ký hiệu) đổi là trình duyệt phải vẽ lại cả ô (~800 trang lân cận) → chỉ đổi khi đã ngừng zoom, tránh chớp
+  const setInv = () => { invT = 0; if (v.s !== lastS) { lastS = v.s; inner.style.setProperty("--inv", (1 / v.s).toFixed(4)); } };
+  const ap = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; inner.style.transform = `translate3d(${v.x}px,${v.y}px,0) scale(${v.s})`; if (v.s !== lastS) { if (!lastS) setInv(); else { clearTimeout(invT); invT = setTimeout(setInv, 200); } } if (nbs.length) nbLazy(); }); };
   const fitBox = (bx, mode) => {
     const W = body.clientWidth || 400, H = body.clientHeight || 260; let x0 = 0, y0 = 0, x1 = 1, y1 = 1;
     if (bx && bx.length) { x0 = Math.min(...bx.map((b) => b[0])); y0 = Math.min(...bx.map((b) => b[1])); x1 = Math.max(...bx.map((b) => b[2])); y1 = Math.max(...bx.map((b) => b[3])); }
@@ -1469,9 +1471,9 @@ function pane(slot, list, seq, ctx, own) {
       if (doc && doc.kind === "img") { const im = new Image(); im.src = cache.get(doc.path) || await src.blobUrl(doc.path); await im.decode(); node = im; natW = im.naturalWidth; natH = im.naturalHeight; }
       else { const r = await winPage(d.doc, d.page, 1100); node = r.img; natW = r.w; natH = r.h; upgrade = true; }
       if (seq !== picSeq) return;
-      inner.innerHTML = ""; node.className = "pwimg"; node.draggable = false; inner.style.width = natW + "px"; inner.style.height = natH + "px"; inner.appendChild(node);
+      inner.innerHTML = ""; node.className = "pwimg"; node.draggable = false; node.decoding = "sync"; inner.style.width = natW + "px"; inner.style.height = natH + "px"; inner.appendChild(node);
       try { nbBuild(d); } catch (e2) { console.warn("trang lân cận:", e2); nbs = []; } // lỗi phần trang lân cận không được làm hỏng hình chính
-      if (upgrade) winPage(d.doc, d.page, 2600).then((r) => { if (seq === picSeq && cur() === d && node.isConnected && node.src !== r.url) { const im = r.img; im.className = "pwimg"; im.draggable = false; node.replaceWith(im); node = im; } }).catch(() => {});
+      if (upgrade) winPage(d.doc, d.page, 2600).then((r) => { if (seq === picSeq && cur() === d && node.isConnected && node.src !== r.url) { const im = r.img; im.className = "pwimg"; im.draggable = false; im.decoding = "sync"; node.replaceWith(im); node = im; } }).catch(() => {});
       pins(); fit();
       picRedraws.push((refit) => { if (inner.isConnected && cur() === d) { pins(); if (refit) fit(); } });
     } catch (e) {
