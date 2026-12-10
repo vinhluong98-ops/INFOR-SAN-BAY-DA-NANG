@@ -829,7 +829,14 @@ function renderWbs() {
       const ph = el("div", "wp"); const pt = el("span", "tt", p.title); ph.appendChild(pt);
       ph.appendChild(el("small", null, (p.area_m2 ? p.area_m2 + " m² · " : "") + (p.items.length ? (filtering ? n + "/" : "") + p.items.length + " hạng mục" : "chưa có hạng mục")));
       rename(pt, p.title, (v) => { setEd("p:" + p.id, { title: v }); renderWbs(); });
-      ph.style.cursor = "pointer"; ph.onclick = () => openWbsAll(z.title.split(" — ")[0] + " · " + p.title, "g:" + p.id, p.items.slice());
+      // bấm gói: 3 ô xem cả gói + bảng thông tin của gói (nếu đang bật <>)
+      const pid = "g:" + p.id; ph.dataset.pid = pid; if (wbsCur === pid) ph.classList.add("cur");
+      ph.style.cursor = "pointer"; ph.onclick = () => { openWbsAll(z.title.split(" — ")[0] + " · " + p.title, pid, p.items.slice()); openWbsPkg(pid, true); };
+      { // nút <> riêng của gói: mở / đóng bảng thông tin gói bên phải
+        const ib2 = el("button", "wpinfo" + (wbsInfoOn && wbsCur === pid ? " on" : ""), "<>"); ib2.title = "Mở / đóng bảng thông tin của gói này (bên phải)";
+        ib2.onclick = (e) => { e.stopPropagation(); if (wbsInfoOn && wbsCur === pid) { setWbsInfo(false); return; } if (p.items.length) openWbsAll(z.title.split(" — ")[0] + " · " + p.title, pid, p.items.slice()); wbsCur = pid; setWbsInfo(true); };
+        ph.appendChild(ib2);
+      }
       tools(ph, [["＋ Hạng mục", "Thêm hạng mục", () => { const old = box.querySelector(".waf"); if (old) old.remove(); addForm(p, ph); }],
         ["＋ Nhóm", "Thêm nhóm", () => { const nm = "Nhóm mới " + (p.cats.length + 1); setEd("c:" + p.id + "|" + nm, { new: true, ord: (p.cats.length ? Math.max(...p.cats.map((c) => c.ord)) : 0) + 1 }); renderWbs(); }],
         ["🗑", "Xoá gói (khôi phục được)", () => { setEd("p:" + p.id, { del: true }); renderWbs(); status("Đã xoá gói “" + p.title + "”", 4000); }]]);
@@ -962,10 +969,92 @@ async function goPage(doc, page, boxes, wide) {
   focusRect({ x: it.x + (cx - mw / 2) * it.w, y: it.y + (cy - mh / 2) * it.h, w: mw * it.w, h: mh * it.h }, 0.15);
 }
 function boxesOf(it, ref) { if (!ref) return null; const own = regionOf(it.id, ref.doc, ref.page); if (own) return own; if (ref.boxes) return ref.boxes; const d = it.drawings.find((x) => x.doc === ref.doc && x.page === ref.page); return d ? d.boxes : null; }
+/* ----- bảng thông tin của GÓI (mục lớn): như hạng mục con – mã, bản vẽ minh họa, hạng mục trong gói,
+   SPEC / bản vẽ gộp từ các hạng mục, trang gắn thêm, rà soát, ghi chú + hình. Lưu theo id "g:<id gói>" ----- */
+function openWbsPkg(id, noFocus) {
+  let z = null, p = null;
+  for (const z0 of wbs.zones) for (const p0 of z0.packages) if ("g:" + p0.id === id) { z = z0; p = p0; }
+  if (!p) return;
+  wbsCur = id;
+  $("#results").classList.add("hidden"); $("#wbsd").classList.toggle("hidden", !wbsInfoOn);
+  document.querySelectorAll(".wi.cur").forEach((e) => e.classList.remove("cur"));
+  const st = me ? wbsState(id) : { chk: {}, links: {}, note: "" }; st.chk = st.chk || {};
+  const its = p.items, uniq = (a, k) => { const s = new Set(); return a.filter((x) => { const kk = k(x); if (s.has(kk)) return false; s.add(kk); return true; }); };
+  const drawings = uniq(its.flatMap((it) => it.drawings || []), (d) => d.doc + "#" + d.page);
+  const specs = uniq(its.flatMap((it) => it.specs || []), (s) => s.code + "#" + s.doc + "#" + s.page);
+  const pseudo = { id, drawings, specs };
+  const B = $("#wbsdBody"); B.innerHTML = ""; $("#wbsdTitle").textContent = z.title;
+  B.appendChild(el("h3", null, p.title));
+  const nWarn = its.filter((it) => it.warnings.length).length, nOk = its.filter((it) => wbsPeers(it.id).length).length;
+  B.appendChild(el("div", "sub", (p.area_m2 ? p.area_m2 + " m² · " : "") + its.length + " hạng mục" + (nOk ? " · " + nOk + " đã duyệt" : "") + (nWarn ? " · ⚠ " + nWarn + " cần rà soát" : "")));
+  { // mã gói
+    const ci = el("input", "cdin"); ci.placeholder = "Mã gói"; ci.value = codeOf(id); ci.disabled = !canWrite || !me;
+    ci.oninput = () => { const s2 = wbsState(id); s2.code = ci.value.trim(); touchSt(s2); queueSave(); };
+    const r = el("div", "wnb"); r.append(el("small", null, "Mã gói:"), ci); B.appendChild(r);
+  }
+  if (p.note) B.appendChild(el("div", "wbox", p.note));
+  const row = (title, sub, click, pg) => {
+    const r = el("div", "lk"), c = el("div", "c"); c.appendChild(el("b", null, title)); if (sub) c.appendChild(el("small", null, sub)); r.appendChild(c); r.onclick = click;
+    if (pg && me) { const m0 = mainOf(id), on = m0 && m0.doc === pg.doc && m0.page === pg.page; const sb = el("button", "v" + (on ? " ok" : ""), "★"); sb.title = on ? "Đang là bản vẽ minh họa của gói" : "Đặt làm bản vẽ minh họa của gói"; sb.onclick = (e) => { e.stopPropagation(); setMain(id, pg.doc, pg.page); }; r.appendChild(sb); }
+    return r;
+  };
+  B.appendChild(mainBox(id, pseudo));
+  // hạng mục trong gói
+  B.appendChild(el("h4", null, "Hạng mục trong gói (" + its.length + ")"));
+  if (!its.length) B.appendChild(el("div", "wbox", "Gói chưa có hạng mục."));
+  for (const it of its) {
+    const D = dv(it), r = row(D.stt + ". " + D.name, [D.cat, fmtQ(D.qty, D.unit), codeOf(it.id) && "mã " + codeOf(it.id), it.warnings.length && "⚠" + it.warnings.length, wbsPeers(it.id).length && "✓ đã duyệt"].filter(Boolean).join(" · "), () => openWbsItem(it.id));
+    B.appendChild(r);
+  }
+  B.appendChild(el("h4", null, "SPEC của các hạng mục (" + specs.length + ")"));
+  if (!specs.length) B.appendChild(el("div", "wbox warn", "Chưa có mã SPEC nào gắn với các hạng mục trong gói."));
+  for (const s of specs) B.appendChild(row(s.code + " · " + s.desc, [s.loc, s.product, s.supplier && "NCC: " + s.supplier].filter(Boolean).join(" · "), () => goPage(s.doc, s.page), { doc: s.doc, page: s.page }));
+  B.appendChild(el("h4", null, "Bản vẽ của các hạng mục (" + drawings.length + ")"));
+  if (!drawings.length) B.appendChild(el("div", "wbox warn", "Chưa có bản vẽ gắn với các hạng mục trong gói."));
+  for (const d of drawings) B.appendChild(row(d.label, d.sub || "Trang " + d.page, () => goPage(d.doc, d.page, d.boxes), { doc: d.doc, page: d.page }));
+  { // trang gắn thêm từ bảng cho cả gói
+    const ex = [];
+    for (const [owner, d] of Object.entries(notes)) { const r = d.wbs && d.wbs[id]; if (r && r.extra) for (const x of r.extra) ex.push({ x, owner, d, mine: !!me && owner === me.email }); }
+    B.appendChild(el("h4", null, "Trang gắn thêm từ bảng (" + ex.length + ")"));
+    if (!ex.length) B.appendChild(el("div", "wbox", "Đang mở gói này: chọn trang trên bảng rồi bấm “＋ vào hạng mục đang mở” để gắn vào gói."));
+    for (const e2 of ex) {
+      const dd = board.docs[e2.x.doc], r = row((dd ? dd.name : e2.x.doc) + " · tr." + e2.x.page, e2.mine ? "Bạn gắn" : "Bởi " + (e2.d.author || e2.owner), () => goPage(e2.x.doc, e2.x.page), { doc: e2.x.doc, page: e2.x.page });
+      if (e2.mine) { const rm = el("button", "v", "✕"); rm.title = "Bỏ gắn"; rm.onclick = (ev) => { ev.stopPropagation(); st.extra = st.extra.filter((q) => q !== e2.x); queueSave(); openWbsPkg(id, true); }; r.appendChild(rm); }
+      B.appendChild(r);
+    }
+  }
+  const cad = uniq(its.flatMap((it) => it.files || []), (f2) => f2.path);
+  if (cad.length) { B.appendChild(el("h4", null, "File CAD")); for (const f2 of cad) B.appendChild(row(f2.label, f2.path.split("/").pop(), () => { const u = src.openUrl(f2.path); if (u) window.open(u, "_blank"); else status("Chưa tìm thấy file trên Drive", 3000); })); }
+  B.appendChild(el("h4", null, "Rà soát gói"));
+  for (const [k, lab] of CHK) {
+    const l = el("label"), c = el("input"); c.type = "checkbox"; c.checked = !!st.chk[k]; c.disabled = !me;
+    c.onchange = () => { st.chk[k] = c.checked; touchSt(st); queueSave(); renderWbs(); };
+    l.append(c, document.createTextNode(" " + lab.replace("hạng mục", "gói"))); B.appendChild(l);
+  }
+  const ta = el("textarea"); ta.placeholder = me ? "Ghi chú cho cả gói… (Ctrl+V để dán hình)" : "Đăng nhập để ghi chú"; ta.value = st.note || ""; ta.disabled = !me;
+  ta.oninput = () => { st.note = ta.value; touchSt(st); queueSave(); };
+  B.appendChild(ta);
+  {
+    const holder = el("div"), redraw = () => { holder.innerHTML = ""; holder.appendChild(thumbs(id, redraw)); };
+    const bar = el("div", "wnb"), fi = el("input"); fi.type = "file"; fi.accept = "image/*"; fi.multiple = true; fi.style.display = "none";
+    fi.onchange = async () => { await pasteFiles(id, [...fi.files], redraw); fi.value = ""; };
+    const b1 = el("button", null, "＋ Thêm ảnh"), b3 = el("button", null, "✂ Cắt hình từ bảng"); b1.onclick = () => fi.click(); b3.onclick = () => startCrop(id, false);
+    if (!me) { b1.disabled = true; b3.disabled = true; }
+    bar.append(b1, b3, el("small", null, "Hoặc Ctrl+V trong ô ghi chú"), fi); B.appendChild(bar);
+    ta.addEventListener("paste", (e) => { const fl = [...(e.clipboardData ? e.clipboardData.files : [])].filter((x) => /^image\//.test(x.type)); if (fl.length) { e.preventDefault(); pasteFiles(id, fl, redraw); } });
+    holder.appendChild(thumbs(id, redraw)); B.appendChild(holder);
+  }
+  for (const [owner, d] of Object.entries(notes)) { const r = d.wbs && d.wbs[id]; if (r && r.note && !(me && owner === me.email)) B.appendChild(el("div", "wbox", (d.author || owner) + ": " + r.note)); }
+  document.querySelectorAll("#wbsList .wp").forEach((e) => e.classList.toggle("cur", e.dataset.pid === id));
+  if (!noFocus && its.length) openWbsAll(z.title.split(" — ")[0] + " · " + p.title, id, its.slice()), (wbsCur = id);
+  renderSelBar();
+}
 function openWbsItem(id, noFocus) {
+  if (id && id.startsWith("g:")) return openWbsPkg(id, noFocus); // id của gói (mục lớn)
   const f = allWbsItems().find((x) => x.it.id === id); if (!f) return; const { z, p, it } = f; wbsCur = id;
   $("#results").classList.add("hidden"); $("#wbsd").classList.toggle("hidden", !wbsInfoOn);
   document.querySelectorAll(".wi").forEach((e) => e.classList.toggle("cur", e.dataset.id === id));
+  document.querySelectorAll("#wbsList .wp.cur").forEach((e) => e.classList.remove("cur"));
   const st = me ? wbsState(id) : { chk: {}, links: {}, note: "" };
   const B = $("#wbsdBody"); B.innerHTML = ""; $("#wbsdTitle").textContent = z.title + " · " + p.title;
   const D0 = dv(it);

@@ -373,3 +373,10 @@ body:has(#wv:not(.hidden)) #drawbar{display:none}
 .wfr label{display:flex;align-items:center;gap:3px;font-size:12px;white-space:nowrap}
 .wfr .frn{flex:1;color:#2563eb;font-size:11px}
 #wbsList .wz,#wbsList .wp{cursor:pointer}
+
+/* nút <> trên dòng gói (mục lớn): mở bảng thông tin gói */
+#wbsList .wp .wpinfo{position:absolute;right:4px;top:6px;border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:1px 7px;font:600 11px monospace;cursor:pointer;color:#334155}
+#wbsList .wp .wpinfo.on{background:#0f172a;color:#fff;border-color:#0f172a}
+#wbsList .wp .wtools{right:44px}
+#wbsList .wp.cur{background:#dbeafe;border-radius:6px}
+#wbsList .wp .tt{padding-right:40px}
