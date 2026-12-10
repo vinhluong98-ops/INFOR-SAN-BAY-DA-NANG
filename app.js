@@ -499,7 +499,11 @@ window.addEventListener("keydown", (e) => {
   else if (e.key === "x" || e.key === "X") setTool("crop");
   else if (e.key === "e" || e.key === "E") setEditMode(!editMode);
   else if (e.key === "\\") $("#side").classList.toggle("hidden");
-  else if (e.key === "Escape") { setTool("select"); clearHl(); if (sel.size) { sel.clear(); applySelection(); } if (selShape) { selShape = null; placeShapes(); } }
+  else if (e.key === "Escape") {
+    const back = wvAway && wvCtx && tool === "select" && !regionMode; // đang ở bố cục gốc từ 3 ô xem: Esc để quay về
+    setTool("select"); clearHl(); if (sel.size) { sel.clear(); applySelection(); } if (selShape) { selShape = null; placeShapes(); }
+    if (back) wvShow();
+  }
   else if (e.key === "Enter" || e.key === "F3") stepResult(e.shiftKey ? -1 : 1);
   else if (e.key === "+" || e.key === "=") zoomAt(1.25, vp.clientWidth / 2, vp.clientHeight / 2);
   else if (e.key === "-") zoomAt(0.8, vp.clientWidth / 2, vp.clientHeight / 2);
@@ -1331,16 +1335,16 @@ function saveBoardFrame(doc, page) {
   if (doc && sel.size) { sel.clear(); applySelection(); }
   if (setSlotView(f.id, f.slot, { doc: f.doc, page: f.page, box, mk: f.mk })) { status("Đã lưu vào ô " + slotNo(f.slot), 2500); if (wvCtx && wvCtx.id === f.id) { wvShow(); showCtx(null, true); } }
 }
-function wvShow() { wvFrom = null; if (!wvCtx) return; wvEl().classList.remove("hidden"); $("#wbsBoardBar").classList.add("hidden"); wvPlace(); renderSelBar(); }
+let wvAway = false; // đang xem bố cục gốc, có 3 ô xem để quay về (Esc)
+function wvShow() { wvFrom = null; wvAway = false; if (!wvCtx) return; wvEl().classList.remove("hidden"); $("#wbsBoardBar").classList.add("hidden"); wvPlace(); renderSelBar(); }
 function wvHide(keepBar) {
   const w = $("#wv"); if (w) w.classList.add("hidden");
-  const bar = $("#wbsBoardBar"); bar.innerHTML = "";
-  if (keepBar && wvCtx) {
-    const b = el("button", "on", "↩ Về 3 ô xem · " + wvCtx.title); b.onclick = wvShow; const x = el("button", null, "✕"); x.onclick = () => { bar.classList.add("hidden"); wvFrom = null; renderSelBar(); };
-    bar.append(b);
-    if (wvFrom && canWrite && wvFrom.id === wvCtx.id) { const p = el("button", null, "📌 Lưu khung này vào ô " + slotNo(wvFrom.slot)); p.title = "Zoom / kéo tới đúng vùng cần xem rồi bấm: ô đó sẽ luôn mở đúng khung này. Muốn lấy trang khác: chọn trang đó rồi bấm ★ ở thanh dưới"; p.onclick = () => saveBoardFrame(); bar.append(p); }
-    bar.append(x); bar.classList.remove("hidden"); bar.style.left = ($("#side").classList.contains("hidden") ? 0 : $("#side").offsetWidth) + 10 + "px";
-  } else bar.classList.add("hidden");
+  // thanh “Về 3 ô xem” đã bỏ: Esc để quay về; 📌 lưu khung nằm ở thanh dưới (renderSelBar)
+  $("#wbsBoardBar").classList.add("hidden");
+  wvAway = !!(keepBar && wvCtx);
+  if (!wvAway) wvFrom = null;
+  else if (!regionMode) status("Esc để về 3 ô xem", 3000);
+  renderSelBar();
 }
 function showCtx(ctx, keep) {
   if (!keep) wvCtx = ctx; ctx = wvCtx; if (!ctx) return;
@@ -1920,8 +1924,17 @@ function moveNode(n, x, y) { n.it.x = r1(x); n.it.y = r1(y); n.el.style.left = n
 function recordMoves(ns) { for (const n of ns) L.o[keyOf(n.it)] = { x: r1(n.it.x - n.it.ox), y: r1(n.it.y - n.it.oy) }; }
 function renderSelBar() {
   const bar = $("#selbar"); bar.innerHTML = "";
-  if (!sel.size) { bar.classList.add("hidden"); return; }
+  // đang phóng ra bố cục gốc từ ô N (nút ⤢): 📌 lưu khung đang thấy vào ô N, Esc về 3 ô
+  const fromN = wvAway && wvFrom && wvCtx && wvFrom.id === wvCtx.id && canWrite && !!me;
+  const pinBtn = (doc, page) => { const b = el("button", "pri", "📌 Lưu khung này vào ô " + slotNo(wvFrom.slot)); b.title = "Zoom / kéo tới đúng vùng cần xem rồi bấm: ô " + slotNo(wvFrom.slot) + " sẽ luôn mở đúng khung này (Esc: về 3 ô không lưu)"; b.onclick = () => saveBoardFrame(doc, page); bar.appendChild(b); };
+  if (!sel.size && !fromN) { bar.classList.add("hidden"); return; }
   bar.classList.remove("hidden");
+  if (!sel.size) { // chưa chọn trang: lưu khung của trang đang mở từ ô
+    bar.appendChild(el("b", null, "Ô " + slotNo(wvFrom.slot)));
+    pinBtn();
+    bar.appendChild(el("small", "selhint", "Chọn trang khác rồi bấm 📌 để đổi trang · Esc: về 3 ô"));
+    return;
+  }
   const keys = [...sel], pk = keys.filter(isPageKey);
   bar.appendChild(el("b", null, pk.length === keys.length ? keys.length + " trang" : keys.length + " mục"));
   const btn = (txt, title, fn, cls) => { const b = el("button", cls || null, txt); b.title = title; b.onclick = fn; bar.appendChild(b); return b; };
@@ -1939,7 +1952,7 @@ function renderSelBar() {
     if (wbsCur && pk.length === 1 && me) {
       const [d0, p0] = pk[0].split("#");
       // đang phóng ra bố cục gốc từ ô N (nút ⤢): ★ đưa trang này (khung đang thấy) vào đúng ô N
-      if (wvFrom && wvCtx && wvFrom.id === wvCtx.id && canWrite && $("#wv") && $("#wv").classList.contains("hidden")) btn("★ Đưa trang này vào ô " + slotNo(wvFrom.slot), "Lưu trang đã chọn (đúng khung đang thấy trên màn hình) vào ô " + slotNo(wvFrom.slot) + " rồi quay về 3 ô", () => saveBoardFrame(d0, +p0), "pri");
+      if (fromN) pinBtn(d0, +p0); // lưu trang đã chọn (đúng khung đang thấy) vào ô N
       else btn("★ Bản vẽ minh họa cho hạng mục đang mở", "Đặt trang này làm bản vẽ minh họa của hạng mục WBS đang mở", () => setMain(wbsCur, d0, +p0), "pri");
     }
   }

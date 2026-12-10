@@ -13,6 +13,7 @@ Cách làm: người dùng gửi điểm cần sửa theo đợt; Claude ghi và
 - [x] **#8 (10/12) Bảng thông tin cho gói (mục lớn) bằng nút <>** trên dòng gói, như hạng mục con: mã gói, bản vẽ minh họa (★ chọn lại), danh sách hạng mục (bấm để mở), SPEC + bản vẽ gộp từ các hạng mục, trang gắn thêm (“＋ vào hạng mục đang mở” khi gói đang mở), file CAD, rà soát gói, ghi chú + hình. Lưu theo id `g:<mã gói>`. Bấm <> lần nữa để đóng. Đã thử trên máy: mở / đóng, lưu mã + ghi chú, bấm hạng mục chuyển sang bảng hạng mục rồi quay lại gói.
 - [x] **#9 (10/12) Lưu khung khi đã phóng ra bố cục gốc**: bấm ⤢ trên một ô → thanh xanh “↩ Về 3 ô xem” có thêm nút **📌 Lưu khung này vào ô N**: zoom / kéo tới vùng cần xem rồi bấm, khung trên màn hình lưu làm vùng crop của ô đó và quay về 3 ô. Đã thử trên máy: lưu đúng ô 2, ô mở đúng khung.
 - [x] **#10 (10/12) Nút ★ ở thanh dưới khi đang phóng từ ô N**: trước đây ★ đặt “bản vẽ minh họa” (hiện ở ô 1). Nay khi đang ở bố cục gốc sau ⤢ của ô N, ★ thành **“★ Đưa trang này vào ô N”**: lưu trang đã chọn (đúng khung đang thấy; trang nằm ngoài màn hình thì lấy cả trang) vào ô N rồi quay về 3 ô. Ngoài chế độ này ★ vẫn là bản vẽ minh họa. Đã thử trên máy: lưu vào ô 2, bản vẽ minh họa không đổi.
+- [x] **#11 (10/12) Bỏ thanh xanh “↩ Về 3 ô xem”**: **Esc** để về 3 ô (đang vẽ thì Esc lần đầu huỷ công cụ). Khi phóng từ ô N, thanh dưới luôn có **📌 Lưu khung này vào ô N** (chưa chọn trang: lưu trang đang mở; chọn 1 trang: lưu trang đó), thay cho nút ★ “Đưa trang này vào ô N”. Đã thử trên máy: Esc về 3 ô, 📌 lưu vào ô 2.
 
 ## Còn mở
 
