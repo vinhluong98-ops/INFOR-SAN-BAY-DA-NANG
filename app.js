@@ -1265,6 +1265,12 @@ function pagesOf(items) {
 const zonePgCount = {};
 // đếm số trang 1 file mà không chiếm chỗ trong bộ nhớ đệm getPdf (chỉ giữ 3 file: mở thêm sẽ đóng file đang xem ở ô khác)
 let countQ = Promise.resolve();
+// đếm xong số trang các bộ DD của khu: vẽ lại 3 ô MỘT lần khi đã đếm xong hết (trước đây vẽ lại sau mỗi file → 3 ô chớp liên tục)
+let ctxRefreshT = 0;
+function refreshCtxSoon() {
+  clearTimeout(ctxRefreshT);
+  ctxRefreshT = setTimeout(() => { const pend = Object.values(zonePgCount).some((n) => n === 0); if (pend) return refreshCtxSoon(); if (wvCtx && $("#wv") && !$("#wv").classList.contains("hidden")) showCtx(null, true); }, 600);
+}
 function countPages(id) {
   const run = async () => { const d = docsAll[id]; const buf = await cachedBytes(d.path); const p = await pdfjsLib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise; const n = p.numPages; p.destroy(); return n; };
   const r = countQ.then(run, run); countQ = r.catch(() => {}); return r;
@@ -1275,7 +1281,7 @@ function zoneDD(zoneTitle) {
   const pagesOfDoc = (id, d) => {
     const n = d.pages || (docMeta[id] && docMeta[id].n) || zonePgCount[id];
     if (n) return Array.from({ length: n }, (_, i) => ({ doc: id, page: i + 1 }));
-    if (!(id in zonePgCount)) { zonePgCount[id] = 0; countPages(id).then((c) => { zonePgCount[id] = c; if (wvCtx) showCtx(null, true); }).catch(() => {}); }
+    if (!(id in zonePgCount)) { zonePgCount[id] = 0; countPages(id).then((c) => { zonePgCount[id] = c; refreshCtxSoon(); }).catch(() => { zonePgCount[id] = 1; refreshCtxSoon(); }); }
     return [{ doc: id, page: 1 }];
   };
   for (const [id, d] of Object.entries(docsAll || {})) {
@@ -1682,6 +1688,8 @@ function infoText(st) {
 
 /* ----- dựng phần tử trên bảng ----- */
 function build() {
+  // giữ ảnh đã tải + bản vẽ nét của trang cũ để dựng lại bảng không bị nháy trắng
+  const keep = new Map(); for (const p of pageEls) keep.set(keyOf(p.it), p);
   world.innerHTML = ""; pageEls.length = 0; nodeEls.clear(); setEls.clear();
   const B = (cls, txt, title, fn) => { const b = el("button", cls, txt); b.title = title; b.onclick = fn; return b; };
   for (const g of board.groups) {
@@ -1718,7 +1726,13 @@ function build() {
       d.dataset.doc = it.doc; d.dataset.page = it.page; d.dataset.k = k;
       const img = el("img"); img.alt = ""; img.draggable = false; if (it.kind !== "sheet") d.appendChild(img);
       d.appendChild(el("span", "pn", it.kind === "sheet" ? it.name : it.page + "/" + ((board.docs[it.doc] || {}).pages || "?")));
-      world.appendChild(d); pageEls.push({ it, el: d, img, level: 0, want: 0 });
+      const np = { it, el: d, img, level: 0, want: 0 }, op = keep.get(k);
+      if (op && Math.abs(op.it.w - it.w) < 0.5 && Math.abs(op.it.h - it.h) < 0.5) {
+        if (op.level > 0 && op.img.src) { img.src = op.img.src; np.level = op.level; }
+        if (op.canvas) { d.insertBefore(op.canvas, img.nextSibling); np.canvas = op.canvas; np.hiW = op.hiW; }
+        np.failed = op.failed;
+      }
+      world.appendChild(d); pageEls.push(np);
       nodeEls.set(k, { it, el: d });
     } else {
       const d = el("div", "lnk"); Object.assign(d.style, { left: it.x + "px", top: it.y + "px", width: it.w + "px", height: it.h + "px" });
@@ -1859,9 +1873,9 @@ const renderCache = new Map(), rq = []; let rBusy = false;
 function queueRender(p, urgent, alive) {
   const k = keyOf(p.it);
   if (renderCache.has(k)) { p.img.src = renderCache.get(k); p.level = 1; return Promise.resolve(); }
-  if (p.job) { if (urgent) { p.job.urgent = true; p.job.alive = alive; } return p.job.promise; }
+  if (p.rjob) { if (urgent) { p.rjob.urgent = true; p.rjob.alive = alive; } return p.rjob.promise; }
   const job = { p, k, urgent: !!urgent, alive }; job.promise = new Promise((r) => (job.res = r));
-  p.job = job; p.rendering = true; rq.push(job); pumpRender(); return job.promise;
+  p.rjob = job; p.rendering = true; rq.push(job); pumpRender(); return job.promise;
 }
 const onBoardScreen = (it) => { const w = $("#wv"); if (w && !w.classList.contains("hidden")) return false; /* bảng gốc đang bị 3 ô che */ const m = 300, sx = it.x * view.s + view.x, sy = it.y * view.s + view.y; return sx + it.w * view.s > -m && sx < vp.clientWidth + m && sy + it.h * view.s > -m && sy < vp.clientHeight + m; };
 async function pumpRender() {
@@ -1881,7 +1895,7 @@ async function pumpRender() {
         renderCache.set(job.k, u); if (p.el.isConnected) { p.img.src = u; p.level = 1; }
       } catch (e) { console.warn("render", e); p.failed = true; if (/cancel/i.test(e.message || e.name || "")) { p.el.classList.add("heavy"); p.el.title = "Trang quá nặng để vẽ ảnh nhỏ – bấm đúp / ⤢ để xem bản đầy đủ"; } }
     }
-    p.rendering = false; p.job = null; job.res();
+    p.rendering = false; p.rjob = null; job.res();
   }
   rBusy = false;
 }
