@@ -1,0 +1,19 @@
+# TODO – Board (INFOR-SAN-BAY-DA-NANG)
+
+Cách làm: người dùng gửi điểm cần sửa theo đợt; Claude ghi vào đây, chốt rồi mới làm, sửa xong đẩy lên GitHub Pages.
+
+## Đã làm
+
+- [x] **#1 (10/12/2026) 3 ô xem WBS: ô 2 bản vẽ DD, ô 3 SPEC.** Ô 2 ưu tiên layout thuộc bộ DD (nhận theo đường dẫn có `DD` / `TKKT`), khu không có DD thì layout SD. Gói chưa gắn trang DD nào: tự lấy cả bộ DD + SPEC của khu theo mã khu (vd `1F1.1`) để lướt ◀ ▶ chọn. Hạng mục thiếu trang ở ô nào thì lấy danh sách của gói. Đã thử trên máy (chế độ `?local=`): gói Gate 4 → ô 1 phối cảnh 1/4, ô 2 DD Gate 4 1/14, ô 3 SPEC Gate 4-5-6 1/117.
+- [x] **#2 (10/12) Sau 📌 / ⊹ vẫn lướt được ◀ ▶**: hình đã lưu đứng đầu, các trang mặc định còn lại theo sau. Đã thử: 📌 trang 3 của DD → lưu đúng, ô vẫn 14 trang.
+- [x] **#3 (10/12) Bố cục mặc định**: thêm cột **PHỐI CẢNH** (bộ concept / SD / 3D / scheme, và các file WBS đang dùng làm phối cảnh); cột **BẢN VẼ** rộng gấp đôi; các bộ DD xếp liền theo từng gói, theo mã khu (1F1.1, 1F1.2, 1F1.5), bộ chính trước "Dwg Schedule". Bỏ bản copy trùng (cùng tên + cùng dung lượng, hoặc trùng tên với file có sẵn) – ghi vào `dupes`. Người đã sửa độ rộng / vị trí cột trong "Bố cục của tôi" giữ nguyên cách của mình.
+- [x] (10/12) Bộ nhớ đệm PDF giữ 6 file (trước 3): 3 ô xem mở 3 file khác nhau làm ô 1 bị đóng giữa chừng; ô tự tải lại 1 lần nếu bị huỷ.
+
+## Còn mở
+
+- [ ] **#4 Nút ↶ ↷ trên thanh công cụ vẽ** (hiện chỉ có trên thanh "Sửa bố cục"; Ctrl+Z / Ctrl+Y vẫn dùng được).
+- [ ] **#5 Dời khu / gói trong cột WBS** (kéo thả hoặc ↑/↓) – chi tiết trong `_BOARD/TODO.md` trên Drive (09/12).
+- [ ] **#6 Gắn hạng mục Gate 4, Gate 5-6 vào đúng trang bộ DD 08/12** (`261208_HUNI_DD Lounge 1-2…`) như đã làm cho Gate 10 – hiện ô 2 / ô 3 đang liệt kê cả bộ để tự chọn.
+- [ ] Đợt 26/11 chưa xác nhận trên app thật: Pan giật (rAF), 📌 lưu crop, tìm-thay ⇄, xem cả nhóm trên 1 layout.
+- [ ] Tối ưu điện thoại (WBS dọc, nút luôn hiện, gọn thanh trên, thao tác chạm).
+- [ ] Dữ liệu còn treo: dự toán `261202 … cap nhat KL Gate 10.xlsx` (sheet KL từ dòng 89); mã 1F1.MT2 trong BOQ; mã chưa có SPEC (SK1, P2, P3, P4, CB1a/b, SH1, CU1, CG1); đơn giá PL03; 7 mục lounge cũ mất liên kết hình crop.

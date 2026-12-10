@@ -264,7 +264,7 @@ async function openBoard() {
   fitAll();
   status(`Đã mở: ${Object.keys(board.docs).length} tài liệu, ${board.items.filter((i) => i.type === "page").length} trang`);
   src.json("_BOARD/index.json").then((d) => { index = d.pages; index.forEach((p) => { p.text = p.text.normalize("NFC"); p.n = normC(p.text); }); index.push(...pendingIdx); pendingIdx = []; $("#q").placeholder = `Tìm trong ${index.length} trang… (Ctrl+F)`; }).catch(() => status("Chưa có index.json – không tìm kiếm được", 5000));
-  src.json("_BOARD/wbs.json").then((w) => { if (w && w.zones) { wbsBase = w; applyWbsEdits(); $("#btnWbs").classList.remove("hidden"); document.querySelector("[data-tab=wbs]").classList.remove("hidden"); renderWbs(); } }).catch(() => {});
+  src.json("_BOARD/wbs.json").then((w) => { if (w && w.zones) { wbsBase = w; applyWbsEdits(); $("#btnWbs").classList.remove("hidden"); document.querySelector("[data-tab=wbs]").classList.remove("hidden"); renderWbs(); scheduleRebuild(); } }).catch(() => {});
   origReady = src.indexOriginals();
   origReady.then(async () => { origDone = true; try { files = await src.files(); } catch (e) { files = []; } scheduleRebuild(); });
   const cw = src.canWrite ? src.canWrite() : Promise.resolve(true);
@@ -349,7 +349,8 @@ function getPdf(docId) {
     } catch (e) { pdfFail.add(docId); pdfDocs.delete(docId); status("Không mở được file gốc " + d.name + ": " + e.message, 6000); throw e; }
   })();
   pdfDocs.set(docId, { promise });
-  while (pdfDocs.size > 3) { const k = pdfDocs.keys().next().value; const e = pdfDocs.get(k); pdfDocs.delete(k); e.promise.then((p) => p.destroy()).catch(() => {}); }
+  // giữ tối đa 6 file: 3 ô xem có thể mở 3 file khác nhau cùng lúc, cộng các file trên bảng
+  while (pdfDocs.size > 6) { const k = pdfDocs.keys().next().value; const e = pdfDocs.get(k); pdfDocs.delete(k); e.promise.then((p) => p.destroy()).catch(() => {}); }
   return promise;
 }
 function dropHi(p) { if (p.canvas) { p.canvas.remove(); p.canvas = null; } p.hiW = 0; p.job = 0; }
@@ -1152,19 +1153,58 @@ function slotView(id, slot) {
 function setSlotView(id, slot, val) { if (!edOK()) return false; const st = wbsState(id); st.view = st.view || {}; st.view[slot] = val; touchSt(st); queueSave(); return true; }
 function pageIsTag(doc, page) { const E = markIndex().get(rgKey(doc, page)); return !!(E && E.tag); }
 function uniqPages(list) { const s = new Set(), o = []; for (const d of list) { const k = rgKey(d.doc, d.page); if (!s.has(k)) { s.add(k); o.push(d); } } return o; }
-function ctxDefaults(ctx) {
-  const items = ctx.items, dr = items.flatMap((it) => it.drawings || []);
-  let per = uniqPages(dr.filter(isPersp)).map((d) => ({ doc: d.doc, page: d.page, mk: "tag" }));
-  if (!per.length) { // chưa có trên phối cảnh nào: dùng các trang phối cảnh của cùng gói
-    const f = allWbsItems().find((x) => x.it.id === items[0].id);
-    if (f) per = uniqPages(f.p.items.flatMap((o) => (o.drawings || []).filter(isPersp))).map((d) => ({ doc: d.doc, page: d.page, mk: "tag" }));
-  }
-  per.sort((a, b) => a.page - b.page);
-  const lay = uniqPages(dr.filter((d) => !isPersp(d))).map((d) => ({ doc: d.doc, page: d.page }));
-  const specs = uniqPages(items.flatMap((it) => it.specs.map((s) => ({ doc: s.doc, page: s.page }))));
+// tài liệu thuộc bộ DD (TKKT / DD): theo đường dẫn file, vd ".../TKKT_DD/...", "1F1.5 - DD 1st Submission.pdf"
+const docPathOf = (id) => ((docsAll && docsAll[id]) || (board && board.docs && board.docs[id]) || {}).path || "";
+const isDD = (id) => /(^|[\/_\s.-])(DD|TKKT)([\/_\s.-]|$)/i.test(docPathOf(id));
+// danh sách trang cho 3 ô từ một nhóm hạng mục: phối cảnh | layout (DD trước, không có DD thì layout SD) | SPEC
+function pagesOf(items) {
+  const dr = items.flatMap((it) => it.drawings || []);
+  const per = uniqPages(dr.filter(isPersp)).map((d) => ({ doc: d.doc, page: d.page, mk: "tag" })).sort((a, b) => a.page - b.page);
+  const lay0 = uniqPages(dr.filter((d) => !isPersp(d))).map((d) => ({ doc: d.doc, page: d.page }));
+  const dd = lay0.filter((d) => isDD(d.doc)), lay = dd.length ? dd : lay0;
+  const specs = items.flatMap((it) => (it.specs || []).map((s) => ({ doc: s.doc, page: s.page })));
   for (const it of items) for (const d of Object.values(notes)) { const r = d.wbs && d.wbs[it.id]; if (r && r.extra) for (const x of r.extra) specs.push({ doc: x.doc, page: x.page }); }
+  return { per, lay, spec: uniqPages(specs) };
+}
+// bộ DD của một khu (mã khu ở đầu tên khu, vd "1F1.1"): tìm theo đường dẫn file (kể cả bản copy trong dupes)
+// -> mọi trang bản vẽ DD (trừ Dwg Schedule) và mọi trang SPEC trong thư mục DD của khu đó
+const zonePgCount = {};
+// đếm số trang 1 file mà không chiếm chỗ trong bộ nhớ đệm getPdf (chỉ giữ 3 file: mở thêm sẽ đóng file đang xem ở ô khác)
+let countQ = Promise.resolve();
+function countPages(id) {
+  const run = async () => { const d = docsAll[id]; const buf = await cachedBytes(d.path); const p = await pdfjsLib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise; const n = p.numPages; p.destroy(); return n; };
+  const r = countQ.then(run, run); countQ = r.catch(() => {}); return r;
+}
+function zoneDD(zoneTitle) {
+  const code = norm((zoneTitle || "").split(/[\s·—]/)[0] || ""); if (!/^(1f1\.\d|gf\d)$/.test(code)) return { lay: [], spec: [] };
+  const re = new RegExp("(^|[^a-z0-9.])" + code.replace(".", "\\.") + "([^0-9]|$)"), lay = [], spec = [];
+  const pagesOfDoc = (id, d) => {
+    const n = d.pages || (docMeta[id] && docMeta[id].n) || zonePgCount[id];
+    if (n) return Array.from({ length: n }, (_, i) => ({ doc: id, page: i + 1 }));
+    if (!(id in zonePgCount)) { zonePgCount[id] = 0; countPages(id).then((c) => { zonePgCount[id] = c; if (wvCtx) showCtx(null, true); }).catch(() => {}); }
+    return [{ doc: id, page: 1 }];
+  };
+  for (const [id, d] of Object.entries(docsAll || {})) {
+    if (d.kind !== "pdf") continue;
+    const ps = [d.path, ...(d.dupes || []).map((p) => (typeof p === "string" ? p : p.path))].map(norm);
+    if (!ps.some((p) => re.test(p) && /(^|[\/_\s.-])(dd|tkkt)([\/_\s.-]|$)/.test(p))) continue;
+    if (/spec|material|finish|furniture|switches/.test(ps[0])) spec.push(...pagesOfDoc(id, d));
+    else if (!/schedule|issue record/.test(ps[0])) lay.push(...pagesOfDoc(id, d));
+  }
+  return { lay, spec };
+}
+function ctxDefaults(ctx) {
+  const items = ctx.items, own = pagesOf(items);
+  // ô nào hạng mục / nhóm không có trang: lấy của hạng mục tổng (cả gói) để chọn lại
+  const f = allWbsItems().find((x) => x.it.id === items[0].id), pk = f ? pagesOf(f.p.items) : { per: [], lay: [], spec: [] };
+  // gói chưa gắn trang DD nào: lấy cả bộ DD / SPEC của khu để lướt chọn (không có DD thì giữ layout SD)
+  if (f && !pk.lay.some((d) => isDD(d.doc))) { const zd = zoneDD(f.z.title); if (zd.lay.length) pk.lay = zd.lay; if (!pk.spec.length) pk.spec = zd.spec; }
+  // ô 2: layout DD của chính hạng mục > DD của gói / khu > layout SD của hạng mục > của gói
+  const hasDD = (l) => l.some((d) => isDD(d.doc));
+  const lay = hasDD(own.lay) ? own.lay : hasDD(pk.lay) ? pk.lay : own.lay.length ? own.lay : pk.lay;
+  const per = own.per.length ? own.per : pk.per.slice(), spec = own.spec.length ? own.spec : pk.spec;
   if (ctx.kind === "item") { const m = mainOf(items[0].id); if (m && !per.some((d) => d.doc === m.doc && d.page === m.page)) per.unshift({ doc: m.doc, page: m.page }); }
-  return { board: per.length ? per : lay.slice(0, 1), w1: per.length ? lay : lay.slice(1), w2: uniqPages(specs) };
+  return { board: per.length ? per : lay.slice(0, 1), w1: per.length ? lay : lay.slice(1), w2: spec };
 }
 function wvEl() {
   let w = $("#wv"); if (w) return w;
@@ -1205,7 +1245,8 @@ function showCtx(ctx, keep) {
   B("✕", "Đóng 3 ô xem", () => { wvCtx = null; wvHide(false); });
   picRedraws = []; W.classList.toggle("mkedit", mkEdit);
   for (const slot of ["board", "w1", "w2"]) {
-    const v = slotView(ctx.id, slot), list = v ? [viewItem(v)] : D[slot];
+    // hình đã lưu (📌 / ⊹) đứng đầu, ◀ ▶ vẫn lướt được các trang mặc định còn lại
+    const v = slotView(ctx.id, slot), list = v ? [viewItem(v)].concat(D[slot].filter((d) => !(d.doc === v.doc && d.page === v.page))) : D[slot];
     const host = W.querySelector(`.wvp[data-slot="${slot}"]`); host.innerHTML = "";
     host.appendChild(pane(slot, list, seq, ctx, !!v));
   }
@@ -1267,7 +1308,11 @@ function pane(slot, list, seq, ctx, own) {
       if (upgrade) winPage(d.doc, d.page, 2600).then((r) => { if (seq === picSeq && cur() === d && node.isConnected && node.src !== r.url) { const im = r.img; im.className = "pwimg"; im.draggable = false; node.replaceWith(im); node = im; } }).catch(() => {});
       pins(); fit();
       picRedraws.push((refit) => { if (inner.isConnected && cur() === d) { pins(); if (refit) fit(); } });
-    } catch (e) { inner.innerHTML = ""; inner.appendChild(el("div", "pwload wrap", "Không tải được hình: " + (e.message || e))); }
+    } catch (e) {
+      // file bị đóng giữa chừng (bộ nhớ đệm PDF đầy): tải lại 1 lần
+      if (!load.retried && /cancel|destroy/i.test(e.message || "") && seq === picSeq) { load.retried = true; return load(); }
+      inner.innerHTML = ""; inner.appendChild(el("div", "pwload wrap", "Không tải được hình: " + (e.message || e)));
+    }
   };
   prev.onclick = () => { if (k > 0) { k--; load(); } }; next.onclick = () => { if (k < list.length - 1) { k++; load(); } };
   pk.onclick = () => pickSlot(ctx, slot);
@@ -1304,8 +1349,9 @@ function pane(slot, list, seq, ctx, own) {
 // Mỗi file = 1 "bộ" (tiêu đề + line đậm + nút ẩn/hiện). File mới trên Drive tự hiện ra.
 // Bố cục sửa riêng của mỗi người: notes[email].layout (v2). Trạng thái ẩn/hiện: notes[email].coll.
 const clone = (o) => JSON.parse(JSON.stringify(o));
-const BASE_COLS = [{ id: "BOQ", title: "BOQ" }, { id: "DWG", title: "BẢN VẼ" }, { id: "SPEC", title: "SPEC" }, { id: "OTH", title: "CÁC HS KHÁC" }];
 const K = { colW: 2240, colGap: 160, colHead: 230, pad: 40, setHead: 120, setGap: 50, gap: 15, tableK: 1 };
+// PHỐI CẢNH: bộ concept / SD (phối cảnh 3D); BẢN VẼ rộng gấp đôi để xếp các bộ DD không bị quá dài
+const BASE_COLS = [{ id: "BOQ", title: "BOQ" }, { id: "PERSP", title: "PHỐI CẢNH" }, { id: "DWG", title: "BẢN VẼ", w: 2 * K.colW }, { id: "SPEC", title: "SPEC" }, { id: "OTH", title: "CÁC HS KHÁC" }];
 const keyOf = (it) => it.type === "link" ? "K:" + it.path : it.doc + "#" + it.page;
 const isPageKey = (k) => !k.startsWith("K:");
 const MK = { red: ["#dc2626", "Cần sửa"], amber: ["#f59e0b", "Cần xem lại"], green: ["#16a34a", "Đã duyệt"], blue: ["#2563eb", "Quan trọng"] };
@@ -1320,14 +1366,37 @@ function classify(path, kind) {
   if (/boq|bao gia|du toan|budget|khoi luong|ngan sach/.test(p)) return "BOQ";
   if (kind === "xlsx") return /tien do|schedule|nhan su|danh sach|tracking|theo doi/.test(p) ? "OTH" : "BOQ";
   if (/spec|material|finish|furniture|vat lieu|ff&e|catalog/.test(p)) return "SPEC";
+  if (isPerspPath(path)) return "PERSP";
   if (/dwg|drawing|ban ve|\bdd\b|\bsd\b|tkkt|layout|shop ?drawing|mat bang|\b3d\b/.test(p)) return "DWG";
   return "OTH";
+}
+// bộ phối cảnh 3D: tên file (hoặc thư mục chứa nó) là concept / SD / 3D / phối cảnh, không phải bộ DD / bản vẽ / spec
+function isPerspPath(path) {
+  const seg = norm(path).split("/"), file = seg.pop(), dir = seg.pop() || "";
+  const P = /concept|scheme|phoi canh|perspective|render|(^|[^a-z0-9])(3d|sd)([^a-z0-9]|$)/, D = /(^|[^a-z0-9])(dd|tkkt|tktc|cd|dwgs?|ban ve|spec)([^a-z0-9]|$)/;
+  if (D.test(file)) return false;
+  if (P.test(file)) return true;
+  return !D.test(dir) && P.test(dir);
+}
+// các file WBS đang dùng làm trang phối cảnh (kể cả bản nặng / bản nhẹ trong docAlias) cũng là bộ phối cảnh
+function wbsPerspDocs() {
+  const s = new Set(), w = wbsBase; if (!w || !w.zones) return s;
+  for (const z of w.zones) for (const p of z.packages || []) for (const it of p.items || []) for (const d of it.drawings || []) if (isPersp(d)) s.add(d.doc);
+  for (const [n, o] of Object.entries(w.docAlias || {})) { if (s.has(n)) s.add(o); if (s.has(o)) s.add(n); }
+  return s;
+}
+// bộ bản vẽ nằm cùng 1 gói DD (thư mục chứa Dwgs/) -> đứng cạnh nhau trong cột BẢN VẼ, xếp theo mã khu
+function dwgPackKey(path) {
+  const p = norm(path), i = p.search(/\/(dwgs?|drawings?)\//), pk = i >= 0 ? p.slice(0, i) : p.replace(/\/[^/]*$/, "");
+  const z = p.match(/1f1\.p?(\d)/) || p.match(/gf(\d)/);
+  return (z ? "0" + z[0].replace(".p", ".") : "1") + "|" + pk; // có mã khu (bộ DD các gate) lên đầu cột
 }
 function collectSets() {
   const S = new Map(), known = new Set(); let ord = 0;
   const GM = { A: "DWG", F: "DWG", B: "SPEC", C: "OTH", D: "OTH" };
   docsAll = clone(baseBoard.docs);
-  for (const d of Object.values(baseBoard.docs)) { known.add(d.path); (d.dupes || []).forEach((p) => known.add(typeof p === "string" ? p : p.path)); }
+  const byName = new Map();
+  for (const [bid, d] of Object.entries(baseBoard.docs)) { known.add(d.path); (d.dupes || []).forEach((p) => known.add(typeof p === "string" ? p : p.path)); if (d.kind !== "img") byName.set(d.name.toLowerCase(), { id: bid, size: null }); }
   for (const it of baseBoard.items) {
     if (it.type !== "page") continue;
     const d = baseBoard.docs[it.doc]; let s = S.get(it.doc);
@@ -1342,6 +1411,10 @@ function collectSets() {
     if (!kind) return;
     known.add(path);
     const id = "x" + hashStr(path), name = path.split("/").pop();
+    // bản copy (cùng tên + cùng dung lượng, hoặc trùng tên file đã có trong bố cục gốc): không thêm bộ mới, chỉ ghi vào dupes
+    const nk = name.toLowerCase(), twin = byName.get(nk);
+    if (twin && (twin.size == null || twin.size === size)) { const d = docsAll[twin.id]; if (d) (d.dupes = d.dupes || []).push(path); return; }
+    byName.set(nk, { id, size });
     if (kind === "links") { S.set(id, { id, title: name, path, kind, col: classify(path, kind), ord: ord++, size, mt, isNew, links: [{ path, name, ext: e || "?" }] }); return; }
     S.set(id, { id, title: name, path, kind, col: classify(path, kind), ord: ord++, size, mt, isNew });
     const m = docMeta[id] || cachedMeta(path, mt); if (m) docMeta[id] = m;
@@ -1357,6 +1430,13 @@ function collectSets() {
     att[id].links.push(it);
   }
   for (const f of [...files].sort((a, b) => a.path.localeCompare(b.path))) addFile(f.path, f.size, f.mt, true);
+  // bộ WBS dùng làm phối cảnh -> cột PHỐI CẢNH (trừ SPEC)
+  const pd = wbsPerspDocs();
+  for (const s of S.values()) if (s.kind === "pdf" && s.col !== "SPEC" && (pd.has(s.id) || (s.path && isPerspPath(s.path)))) s.col = "PERSP";
+  // cột BẢN VẼ: các bộ cùng một gói DD đứng liền nhau, xếp theo mã khu; trong gói: bộ chính trước, "Dwg Schedule" sau
+  const dw = [...S.values()].filter((s) => s.col === "DWG").map((s) => ({ s, k: dwgPackKey(s.path || s.title || ""), sch: /schedule|issue record/i.test(s.title || "") ? 1 : 0 }));
+  dw.sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0) || a.sch - b.sch || a.s.ord - b.s.ord);
+  dw.forEach((x, i) => { x.s.ord = -10000 + i; });
   return S;
 }
 function cachedMeta(path, mt) { try { const v = localStorage.getItem("pb_pm:" + path + "|" + (mt || "")); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
@@ -1372,7 +1452,7 @@ function hasLayout(d) { const l = d && d.layout; return !!l && l.v === 2 && (Obj
 function colList() {
   const l = L || normL(null), ids = [...BASE_COLS.map((c) => c.id), ...l.extra.map((c) => c.id)];
   const order = l.colOrder.filter((id) => ids.includes(id)); for (const id of ids) if (!order.includes(id)) order.push(id);
-  return order.map((id) => { const b = BASE_COLS.find((c) => c.id === id), x = b || l.extra.find((c) => c.id === id), o = l.cols[id] || {}; return { id, title: o.title || x.title, w: o.w || K.colW, base: !!b }; });
+  return order.map((id) => { const b = BASE_COLS.find((c) => c.id === id), x = b || l.extra.find((c) => c.id === id), o = l.cols[id] || {}; return { id, title: o.title || x.title, w: o.w || x.w || K.colW, base: !!b }; });
 }
 const setColOf = (s, cols) => { const o = L && L.sets[s.id]; return o && cols.some((c) => c.id === o.col) ? o.col : s.col; };
 const ordOf = (s) => { const o = L && L.sets[s.id]; return o && o.ord != null ? o.ord : s.ord; };
