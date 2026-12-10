@@ -384,5 +384,6 @@ body:has(#wv:not(.hidden)) #drawbar{display:none}
 /* trang lân cận trong 3 ô xem (kéo ra ngoài trang đang xem) */
 #wv .pwnb{position:absolute;background:#fff;box-shadow:0 0 0 1px #cbd5e1;opacity:.92;pointer-events:none}
 #wv .pwnb img{display:block;width:100%;height:100%;-webkit-user-drag:none;user-select:none}
-#wv .pwnb .pn{position:absolute;right:0;bottom:0;background:#334155;color:#fff;font-size:calc(11px * var(--inv,1));padding:0 4px}
+#wv .pwnb .pn{position:absolute;right:0;bottom:0;background:#334155;color:#fff;padding:0 .3em;line-height:1.2}
 #wv .pwimg{position:relative;box-shadow:0 0 0 2px #2563eb}
+#wv .pwst{position:absolute;color:#0f172a;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;opacity:.8}

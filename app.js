@@ -1341,6 +1341,7 @@ function wvHide(keepBar) {
   const w = $("#wv"); if (w) w.classList.add("hidden");
   // thanh “Về 3 ô xem” đã bỏ: Esc để quay về; 📌 lưu khung nằm ở thanh dưới (renderSelBar)
   $("#wbsBoardBar").classList.add("hidden");
+  updateImages(); // xếp lại các trang bảng gốc bị bỏ qua lúc 3 ô che
   wvAway = !!(keepBar && wvCtx);
   if (!wvAway) wvFrom = null;
   else if (!regionMode) status("Esc để về 3 ô xem", 3000);
@@ -1387,25 +1388,42 @@ function pane(slot, list, seq, ctx, own) {
   };
   /* trang lân cận theo bố cục gốc: kéo (pan) ra ngoài trang đang xem để thấy các bản vẽ bên cạnh */
   let nbs = [];
+  // hình dùng chung với bố cục gốc: ảnh nhỏ có sẵn (_t.webp) hoặc bản vẽ PDF 520px của bảng (vẽ 1 lần, giữ lại) – không dùng bộ nhớ đệm hình nét của ô
   const nbLoad = (n) => {
-    const it = n.p.it, put = (u) => { if (n.box.isConnected) n.im.src = u; };
-    if (n.p.img && n.p.img.src && n.p.level > 0) put(n.p.img.src);
-    if (it.thumb && it.kind !== "pdf") loadImg(n.w * v.s > 500 && it.src ? it.src : it.thumb, put);
-    else winPage(it.doc, it.page, 700).then((r) => put(r.url)).catch(() => {});
+    const p = n.p, it = p.it, put = (u) => { if (u && n.box.isConnected) n.im.src = u; };
+    if (it.kind === "pdf") { if (p.failed) return; const k = keyOf(it); if (renderCache.has(k)) return put(renderCache.get(k)); queueRender(p, true, () => n.box.isConnected && nbVis(n)).then(() => { if (renderCache.has(k)) put(renderCache.get(k)); else n.on = false; }); return; }
+    if (p.img && p.img.src && p.level > 0) put(p.img.src);
+    const path = it.thumb || it.src; if (path) loadImg(path, put);
   };
-  const nbLazy = () => { const W = body.clientWidth, H = body.clientHeight; for (const n of nbs) { if (n.on) continue; const sx = v.x + n.x * v.s, sy = v.y + n.y * v.s; if (sx + n.w * v.s < -80 || sx > W + 80 || sy + n.h * v.s < -80 || sy > H + 80) continue; n.on = true; nbLoad(n); } };
+  const nbVis = (n) => { const W = body.clientWidth, H = body.clientHeight, sx = v.x + n.x * v.s, sy = v.y + n.y * v.s; return !(sx + n.w * v.s < -80 || sx > W + 80 || sy + n.h * v.s < -80 || sy > H + 80); };
+  const nbLazy = () => {
+    const W = body.clientWidth, H = body.clientHeight;
+    for (const n of nbs) {
+      const sw = n.w * v.s, sx = v.x + n.x * v.s, sy = v.y + n.y * v.s;
+      if (sx + sw < -80 || sx > W + 80 || sy + n.h * v.s < -80 || sy > H + 80) continue;
+      // PDF mới (chưa có ảnh nhỏ sẵn) phải tải file + vẽ lại: chỉ làm khi trang đủ lớn trên màn hình để nhìn được
+      if (!n.on && (sw >= 70 || n.p.it.kind !== "pdf" || renderCache.has(keyOf(n.p.it)))) { n.on = true; nbLoad(n); }
+      if (!n.big && sw > 500 && n.p.it.kind !== "pdf" && n.p.it.src && n.p.it.thumb) { n.big = true; loadImg(n.p.it.src, (u) => { if (n.box.isConnected) n.im.src = u; }); } // phóng to: lấy ảnh nét
+    }
+  };
   const nbBuild = (d) => {
     nbs = []; const pe = pageEls.find((p) => p.it.doc === d.doc && p.it.page === d.page); if (!pe) return;
-    const c = pe.it, k = natW / c.w, R = { x0: c.x - 3 * c.w, x1: c.x + 4 * c.w, y0: c.y - 2.5 * c.h, y1: c.y + 3.5 * c.h };
-    const cand = pageEls.filter((p) => p !== pe && p.it.kind !== "sheet" && p.it.x < R.x1 && p.it.x + p.it.w > R.x0 && p.it.y < R.y1 && p.it.y + p.it.h > R.y0)
-      .sort((a, b) => Math.hypot(a.it.x - c.x, a.it.y - c.y) - Math.hypot(b.it.x - c.x, b.it.y - c.y)).slice(0, 40);
-    for (const p of cand) {
+    const c = pe.it, k = natW / c.w, frag = document.createDocumentFragment();
+    // tên các bộ hồ sơ (để biết đang ở bộ nào khi thu nhỏ)
+    for (const { st } of setEls.values()) {
+      const t = el("div", "pwst", st.s.title + (st.collapsed ? " (đang ẩn)" : ""));
+      Object.assign(t.style, { left: (st.x - c.x) * k + "px", top: (st.y - c.y) * k + "px", width: st.w * k + "px", fontSize: Math.max(6, K.setHead * 0.45 * k) + "px" });
+      frag.appendChild(t);
+    }
+    for (const p of pageEls) {
+      if (p === pe || p.it.kind === "sheet") continue;
       const n = { p, x: (p.it.x - c.x) * k, y: (p.it.y - c.y) * k, w: p.it.w * k, h: p.it.h * k, box: el("div", "pwnb"), im: el("img") };
       Object.assign(n.box.style, { left: n.x + "px", top: n.y + "px", width: n.w + "px", height: n.h + "px" });
-      n.im.draggable = false; n.box.appendChild(n.im); n.box.appendChild(el("span", "pn", p.it.page + "/" + ((board.docs[p.it.doc] || {}).pages || "?")));
-      n.box.title = ((board.docs[p.it.doc] || {}).name || "") + " · tr." + p.it.page + " – kéo tới giữa ô rồi bấm 📌 để lưu trang này cho ô";
-      inner.insertBefore(n.box, inner.firstChild); nbs.push(n);
+      const pn = el("span", "pn", p.it.page + "/" + ((board.docs[p.it.doc] || {}).pages || "?")); pn.style.fontSize = Math.max(4, n.w * 0.03) + "px";
+      n.im.draggable = false; n.box.append(n.im, pn);
+      frag.appendChild(n.box); nbs.push(n);
     }
+    inner.insertBefore(frag, inner.firstChild);
     nbLazy();
   };
   h.append(prev, t, next, sv, pk, ad, rs, go); body.appendChild(inner); w.append(h, body);
@@ -1458,7 +1476,7 @@ function pane(slot, list, seq, ctx, own) {
   ad.onclick = () => { if (!edOK()) return; addMode = !addMode; ad.classList.toggle("on", addMode); body.classList.toggle("adding", addMode); if (addMode) status("Kéo khung trong ô để đặt ký hiệu cho “" + dName(ctx.items[0]) + "”", 5000); };
   rs.onclick = () => { setSlotView(ctx.id, slot, null); showCtx(null, true); };
   go.onclick = () => { const d = cur(); wvFrom = { id: ctx.id, slot, doc: d.doc, page: d.page, mk: d.mk }; wvHide(true); renderSelBar(); goPage(d.doc, d.page, d.crop ? [d.crop] : ctx.items.flatMap((it) => boxesOn(it, d.doc, d.page)), true); };
-  body.addEventListener("wheel", (e) => { e.preventDefault(); const r = body.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top, ns = Math.min(8, Math.max(0.02, v.s * Math.exp(-e.deltaY * 0.0015))); v.x = cx - (cx - v.x) * (ns / v.s); v.y = cy - (cy - v.y) * (ns / v.s); v.s = ns; ap(); }, { passive: false });
+  body.addEventListener("wheel", (e) => { e.preventDefault(); const r = body.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top, ns = Math.min(8, Math.max(0.004, v.s * Math.exp(-e.deltaY * 0.0015))); v.x = cx - (cx - v.x) * (ns / v.s); v.y = cy - (cy - v.y) * (ns / v.s); v.s = ns; ap(); }, { passive: false });
   body.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return; e.preventDefault(); body.setPointerCapture(e.pointerId); body.classList.add("panning");
     const r0 = body.getBoundingClientRect(), toN = (ev) => [Math.max(0, Math.min(1, (ev.clientX - r0.left - v.x) / v.s / natW)), Math.max(0, Math.min(1, (ev.clientY - r0.top - v.y) / v.s / natH))];
@@ -1835,23 +1853,37 @@ function buildSheetEl(p) {
 }
 
 /* ----- thumbnail trang PDF mới (pdf.js) ----- */
-const renderCache = new Map(); let renderChain = Promise.resolve();
-function queueRender(p) {
-  if (p.rendering) return;
+// hàng đợi vẽ lần lượt từng trang; urgent = trang đang xem trong 3 ô (vẽ trước, mới nhất trước).
+// Trang của bảng gốc đã ra khỏi màn hình lúc tới lượt thì bỏ qua (sẽ xếp lại khi kéo tới) – đỡ vẽ cả trăm trang lúc mở app.
+const renderCache = new Map(), rq = []; let rBusy = false;
+function queueRender(p, urgent, alive) {
   const k = keyOf(p.it);
-  if (renderCache.has(k)) { p.img.src = renderCache.get(k); p.level = 1; return; }
-  p.rendering = true;
-  renderChain = renderChain.then(async () => {
-    try {
-      const pdf = await getPdf(p.it.doc), page = await pdf.getPage(p.it.page), v0 = page.getViewport({ scale: 1 }), v = page.getViewport({ scale: 520 / v0.width });
-      const cv = document.createElement("canvas"); cv.width = Math.floor(v.width); cv.height = Math.floor(v.height);
-      const ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
-      await page.render({ canvasContext: ctx, viewport: v }).promise;
-      const blob = await new Promise((r) => cv.toBlob(r, "image/jpeg", 0.82)), u = URL.createObjectURL(blob);
-      renderCache.set(k, u); if (p.el.isConnected) { p.img.src = u; p.level = 1; }
-    } catch (e) { console.warn("render", e); p.failed = true; }
-    p.rendering = false;
-  });
+  if (renderCache.has(k)) { p.img.src = renderCache.get(k); p.level = 1; return Promise.resolve(); }
+  if (p.job) { if (urgent) { p.job.urgent = true; p.job.alive = alive; } return p.job.promise; }
+  const job = { p, k, urgent: !!urgent, alive }; job.promise = new Promise((r) => (job.res = r));
+  p.job = job; p.rendering = true; rq.push(job); pumpRender(); return job.promise;
+}
+const onBoardScreen = (it) => { const w = $("#wv"); if (w && !w.classList.contains("hidden")) return false; /* bảng gốc đang bị 3 ô che */ const m = 300, sx = it.x * view.s + view.x, sy = it.y * view.s + view.y; return sx + it.w * view.s > -m && sx < vp.clientWidth + m && sy + it.h * view.s > -m && sy < vp.clientHeight + m; };
+async function pumpRender() {
+  if (rBusy) return; rBusy = true;
+  while (rq.length) {
+    let i = -1; for (let j = rq.length - 1; j >= 0; j--) if (rq[j].urgent) { i = j; break; }
+    const job = rq.splice(i < 0 ? 0 : i, 1)[0], p = job.p;
+    if ((job.urgent && (!job.alive || job.alive())) || (p.el.isConnected && onBoardScreen(p.it))) {
+      try {
+        const pdf = await getPdf(p.it.doc), page = await pdf.getPage(p.it.page), v0 = page.getViewport({ scale: 1 }), v = page.getViewport({ scale: 520 / v0.width });
+        const cv = document.createElement("canvas"); cv.width = Math.floor(v.width); cv.height = Math.floor(v.height);
+        const ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+        // trang quá nặng (vẽ > 10 s) thì bỏ, để không chặn các trang khác và 3 ô xem (pdf.js chỉ có 1 luồng vẽ)
+        const task = page.render({ canvasContext: ctx, viewport: v }), to = setTimeout(() => task.cancel(), 10000);
+        try { await task.promise; } finally { clearTimeout(to); }
+        const blob = await new Promise((r) => cv.toBlob(r, "image/jpeg", 0.82)), u = URL.createObjectURL(blob);
+        renderCache.set(job.k, u); if (p.el.isConnected) { p.img.src = u; p.level = 1; }
+      } catch (e) { console.warn("render", e); p.failed = true; if (/cancel/i.test(e.message || e.name || "")) { p.el.classList.add("heavy"); p.el.title = "Trang quá nặng để vẽ ảnh nhỏ – bấm đúp / ⤢ để xem bản đầy đủ"; } }
+    }
+    p.rendering = false; p.job = null; job.res();
+  }
+  rBusy = false;
 }
 
 /* ----- bố cục của ai ----- */
