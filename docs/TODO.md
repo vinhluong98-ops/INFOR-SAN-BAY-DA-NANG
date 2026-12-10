@@ -11,6 +11,7 @@ Cách làm: người dùng gửi điểm cần sửa theo đợt; Claude ghi và
 
 - [x] **#7 (10/12) Bộ PDF trên bảng báo "Không đọc được file: Transport destroyed"** (sau khi xem 3 ô rồi về bố cục gốc): cột BẢN VẼ mới mở nhiều PDF cùng lúc, bộ nhớ đệm đóng file đang đọc dở và lỗi bị ghi nhớ. Nay đọc khổ trang bằng bản mở riêng, lần lượt; file bị đẩy khỏi bộ nhớ đệm chỉ đóng sau 60 s; lỗi đóng giữa chừng thì thử lại. Đã thử trên máy (xoá bộ nhớ khổ trang, mở 3 ô Gate 4 rồi về bố cục gốc): không bộ nào lỗi.
 - [x] **#8 (10/12) Bảng thông tin cho gói (mục lớn) bằng nút <>** trên dòng gói, như hạng mục con: mã gói, bản vẽ minh họa (★ chọn lại), danh sách hạng mục (bấm để mở), SPEC + bản vẽ gộp từ các hạng mục, trang gắn thêm (“＋ vào hạng mục đang mở” khi gói đang mở), file CAD, rà soát gói, ghi chú + hình. Lưu theo id `g:<mã gói>`. Bấm <> lần nữa để đóng. Đã thử trên máy: mở / đóng, lưu mã + ghi chú, bấm hạng mục chuyển sang bảng hạng mục rồi quay lại gói.
+- [x] **#9 (10/12) Lưu khung khi đã phóng ra bố cục gốc**: bấm ⤢ trên một ô → thanh xanh “↩ Về 3 ô xem” có thêm nút **📌 Lưu khung này vào ô N**: zoom / kéo tới vùng cần xem rồi bấm, khung trên màn hình lưu làm vùng crop của ô đó và quay về 3 ô. Đã thử trên máy: lưu đúng ô 2, ô mở đúng khung.
 
 ## Còn mở
 
