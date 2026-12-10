@@ -438,6 +438,13 @@ vp.addEventListener("wheel", (e) => {
   else if (e.deltaMode === 1) zoomAt(Math.exp(-e.deltaY * 0.05), e.clientX - r.left, e.clientY - r.top);
   else { view.x -= e.deltaX; view.y -= e.deltaY; apply(); }
 }, { passive: false });
+/* zoom vùng (🔍 / Z): kéo 1 khung trên bảng → phóng tới khung đó, dùng 1 lần rồi tự tắt */
+var zoomBox = false;
+function setZoomBox(on) {
+  zoomBox = !!on; vp.classList.toggle("zbox", zoomBox); $("#btnZoomBox").classList.toggle("on", zoomBox);
+  if (zoomBox) status("Kéo khung quanh chỗ cần xem (Esc để huỷ)", 4000);
+}
+$("#btnZoomBox").onclick = () => setZoomBox(!zoomBox);
 vp.addEventListener("pointerdown", (e) => {
   if (!e.target.closest(".pin")) world.querySelectorAll(".pin.open").forEach((x) => x.classList.remove("open"));
   if (e.button === 0 && !spaceDown) {
@@ -448,6 +455,7 @@ vp.addEventListener("pointerdown", (e) => {
   }
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (e.button === 0 && !spaceDown && pointers.size === 1) {
+    if (zoomBox) { e.preventDefault(); eDrag = { type: "zbox", pid: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false }; vp.setPointerCapture(e.pointerId); return; }
     if (tool === "note") { e.preventDefault(); pointers.delete(e.pointerId); addNoteAt(e); return; }
     if (tool === "pin") { e.preventDefault(); pointers.delete(e.pointerId); addPinAt(e); return; }
     if (DRAW[tool]) { e.preventDefault(); if (!startDraw(e)) pointers.delete(e.pointerId); return; }
@@ -499,8 +507,10 @@ window.addEventListener("keydown", (e) => {
   else if (e.key === "t" || e.key === "T") setTool("text");
   else if (e.key === "h" || e.key === "H") setTool("hl");
   else if (e.key === "x" || e.key === "X") setTool("crop");
+  else if ((e.key === "z" || e.key === "Z") && !($("#wv") && !$("#wv").classList.contains("hidden"))) setZoomBox(!zoomBox);
   else if (e.key === "e" || e.key === "E") setEditMode(!editMode);
   else if (e.key === "\\") $("#side").classList.toggle("hidden");
+  else if (e.key === "Escape" && zoomBox) setZoomBox(false); // Esc đầu tiên chỉ huỷ zoom vùng
   else if (e.key === "Escape") {
     const back = wvAway && wvCtx && tool === "select" && !regionMode; // đang ở bố cục gốc từ 3 ô xem: Esc để quay về
     setTool("select"); clearHl(); if (sel.size) { sel.clear(); applySelection(); } if (selShape) { selShape = null; placeShapes(); }
@@ -1460,7 +1470,11 @@ function pane(slot, list, seq, ctx, own, nSaved, k0) {
     nbLazy();
   };
   const dl = el("button", null, "🗑"); dl.title = "Xoá trang đang xem khỏi ô này (↺ để lấy lại)"; dl.style.display = canWrite ? "" : "none";
-  h.append(prev, t, next, pk, sv, dl, rs, go, sep, ad, me2); body.appendChild(inner); w.append(h, body);
+  // 🔍 zoom vùng trong ô: kéo khung → ô phóng tới khung đó (1 lần rồi tự tắt)
+  const zb = el("button", null, "🔍"); zb.title = "Zoom vùng: bấm rồi kéo khung trong ô"; let zMode = false;
+  const setZ = (on) => { zMode = on; zb.classList.toggle("on", on); body.classList.toggle("zbox", on); if (on && addMode) ad.onclick(); };
+  zb.onclick = () => setZ(!zMode);
+  h.append(prev, t, next, zb, pk, sv, dl, rs, go, sep, ad, me2); body.appendChild(inner); w.append(h, body);
   rs.style.display = own && canWrite ? "" : "none";
   const cur = () => list[k];
   const tagPg = (d) => d.mk === "tag" || pageIsTag(d.doc, d.page);
@@ -1536,7 +1550,16 @@ function pane(slot, list, seq, ctx, own, nSaved, k0) {
     if (e.button !== 0) return; e.preventDefault(); body.setPointerCapture(e.pointerId); body.classList.add("panning");
     const r0 = body.getBoundingClientRect(), toN = (ev) => [Math.max(0, Math.min(1, (ev.clientX - r0.left - v.x) / v.s / natW)), Math.max(0, Math.min(1, (ev.clientY - r0.top - v.y) / v.s / natH))];
     let mv, up;
-    if (addMode) {
+    if (zMode) {
+      const zs = el("div", "zsel"); body.appendChild(zs); let ex = e.clientX, ey = e.clientY;
+      mv = (ev) => { ex = ev.clientX; ey = ev.clientY; Object.assign(zs.style, { left: Math.min(e.clientX, ex) - r0.left + "px", top: Math.min(e.clientY, ey) - r0.top + "px", width: Math.abs(ex - e.clientX) + "px", height: Math.abs(ey - e.clientY) + "px" }); };
+      up = () => {
+        zs.remove(); setZ(false); if (Math.abs(ex - e.clientX) < 8 || Math.abs(ey - e.clientY) < 8) return;
+        const W = body.clientWidth, H = body.clientHeight, x0 = (Math.min(e.clientX, ex) - r0.left - v.x) / v.s, y0 = (Math.min(e.clientY, ey) - r0.top - v.y) / v.s;
+        const rw = Math.abs(ex - e.clientX) / v.s, rh = Math.abs(ey - e.clientY) / v.s, ns = Math.min(8, W / rw, H / rh);
+        v.s = ns; v.x = W / 2 - (x0 + rw / 2) * ns; v.y = H / 2 - (y0 + rh / 2) * ns; ap();
+      };
+    } else if (addMode) {
       const a = toN(e), sel = el("div", "rsel"); inner.appendChild(sel);
       const paint = (b) => Object.assign(sel.style, { left: Math.min(a[0], b[0]) * 100 + "%", top: Math.min(a[1], b[1]) * 100 + "%", width: Math.abs(b[0] - a[0]) * 100 + "%", height: Math.abs(b[1] - a[1]) * 100 + "%" });
       mv = (ev) => paint(toN(ev));
@@ -2306,6 +2329,11 @@ function eDragMove(e) {
     d.target = { col, list, idx };
   } else if (d.type === "col") { d.el.style.transform = `translateX(${dx}px)`; d.el.classList.add("drag"); d.dx = dx; }
   else if (d.type === "colw") { d.w = Math.max(800, Math.round(d.g.w + dx)); d.el.style.width = d.w + "px"; }
+  else if (d.type === "zbox") {
+    const r = vp.getBoundingClientRect(), m = $("#marq");
+    Object.assign(m.style, { left: Math.min(d.sx, e.clientX) - r.left + "px", top: Math.min(d.sy, e.clientY) - r.top + "px", width: Math.abs(e.clientX - d.sx) + "px", height: Math.abs(e.clientY - d.sy) + "px" }); m.classList.remove("hidden");
+    d.ex = e.clientX; d.ey = e.clientY;
+  }
   else if (d.type === "marq") {
     const r = vp.getBoundingClientRect(), m = $("#marq");
     const x0 = Math.min(d.sx, e.clientX) - r.left, y0 = Math.min(d.sy, e.clientY) - r.top, x1 = Math.max(d.sx, e.clientX) - r.left, y1 = Math.max(d.sy, e.clientY) - r.top;
@@ -2319,6 +2347,13 @@ function eDragMove(e) {
 function eDragEnd(e, cancelled) {
   const d = eDrag; eDrag = null; vp.classList.remove("panning"); $("#marq").classList.add("hidden"); $("#guides").innerHTML = "";
   if (!d) return;
+  if (d.type === "zbox") { // zoom vùng: phóng tới khung vừa kéo (khung quá nhỏ = bỏ qua)
+    setZoomBox(false);
+    if (cancelled || !d.moved || Math.abs(d.ex - d.sx) < 8 || Math.abs(d.ey - d.sy) < 8) return;
+    const r = vp.getBoundingClientRect(), wx = (cx) => (cx - r.left - view.x) / view.s, wy = (cy) => (cy - r.top - view.y) / view.s;
+    const x0 = wx(Math.min(d.sx, d.ex)), y0 = wy(Math.min(d.sy, d.ey)); focusRect({ x: x0, y: y0, w: wx(Math.max(d.sx, d.ex)) - x0, h: wy(Math.max(d.sy, d.ey)) - y0 }, 0.01);
+    return;
+  }
   if (d.type === "draw") {
     const dt = drawTmp; drawTmp = null;
     if (!cancelled && d.moved && dt && Math.hypot((d.x1 - d.x0) * view.s, (d.y1 - d.y0) * view.s) > 6 && d.t === "crop") { renderShapes(); cropDone(d); return; }

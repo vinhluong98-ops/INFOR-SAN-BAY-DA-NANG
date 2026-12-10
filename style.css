@@ -389,3 +389,5 @@ body:has(#wv:not(.hidden)) #drawbar{display:none}
 #wv .pwst{position:absolute;color:#0f172a;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;opacity:.8}
 
 #wv .pwh .pwsep{width:1px;align-self:stretch;background:#cbd5e1;margin:0 4px}
+#viewport.zbox,#wv .pwb.zbox{cursor:zoom-in}
+#wv .zsel{position:absolute;z-index:4;border:2px dashed #2563eb;background:rgba(37,99,235,.1);pointer-events:none}
