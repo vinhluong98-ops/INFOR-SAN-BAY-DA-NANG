@@ -1210,7 +1210,7 @@ function markEl(it, pe, b, i, tag, grp) {
 function setMk(on, edit) {
   if (edit && !edOK()) return;
   mkOn = true; mkEdit = !!edit; renderWbs(); if (wvCtx) showCtx(null, true);
-  if (mkEdit) status("Sửa ký hiệu: kéo để di chuyển, kéo góc để phóng/thu, ✕ để xoá. Thêm: bấm ＋ trên ô rồi kéo khung.", 7000);
+  if (mkEdit) status("Sửa ký hiệu: kéo để di chuyển, kéo góc để phóng/thu, ✕ để xoá. Thêm: bấm ⬚ trên ô rồi kéo khung.", 7000);
 }
 /* ảnh trang cho 2 ô hình: vẽ nhanh bản nhỏ trước, bản nét sau; giữ lại trong bộ nhớ để bấm hạng mục khác cùng trang hiện ngay */
 const winCache = new Map();
@@ -1234,7 +1234,7 @@ function winPage(doc, page, px) {
 }
 /* =====================================================================
    3 Ô XEM (crop view) cho WBS: bảng lớn | ô trên | ô dưới – cùng một kiểu
-   Nội dung lấy từ bố cục gốc; mặc định phối cảnh | layout | SPEC; ⊹ để lấy vùng khác từ bố cục gốc.
+   Nội dung lấy từ bố cục gốc; mặc định phối cảnh | layout | SPEC; ＋ để thêm hình từ bố cục gốc.
    Ký hiệu (vòng khoanh trên layout, số note trên phối cảnh) chỉ hiện ở đây, theo hạng mục / nhóm đang chọn.
    ===================================================================== */
 const isPersp = (d) => /phối cảnh|thực tế|perspective/i.test(d.label || "") || /phối cảnh/i.test(d.sub || "");
@@ -1247,6 +1247,17 @@ function slotView(id, slot) {
   return null;
 }
 function setSlotView(id, slot, val) { if (!edOK()) return false; const st = wbsState(id); st.view = st.view || {}; st.view[slot] = val; touchSt(st); queueSave(); return true; }
+// mỗi ô lưu được nhiều hình: view[slot] là mảng (bản cũ: 1 đối tượng)
+const slotViews = (id, slot) => { const v = slotView(id, slot); return !v ? [] : Array.isArray(v) ? v : [v]; };
+let wvFocus = null; // hình vừa thêm / sửa: ô mở ngay tại hình đó
+// at >= 0: thay hình thứ at (📌 sửa khung hình đang xem); at < 0: thêm hình mới vào cuối (＋)
+function putSlotView(id, slot, val, at) {
+  if (!edOK()) return false; const a = slotViews(id, slot).slice();
+  if (at >= 0 && at < a.length) a[at] = val; else a.push(val);
+  const h = slotHide(id, slot), key = rgKey(val.doc, val.page); if (h.includes(key)) setSlotHide(id, slot, h.filter((x) => x !== key));
+  wvFocus = { slot, i: at >= 0 && at < a.length ? at : a.length - 1 };
+  return setSlotView(id, slot, a);
+}
 // trang đã xoá khỏi từng ô (nút 🗑): mảng "doc#page"; của mình ưu tiên, chưa có thì theo người khác
 function slotHide(id, slot) {
   const m = me && notes[me.email] && notes[me.email].wbs && notes[me.email].wbs[id];
@@ -1349,7 +1360,7 @@ function saveBoardFrame(doc, page) {
   const box = [cl((bx(L) - it.x) / it.w), cl((by(0) - it.y) / it.h), cl((bx(W - R) - it.x) / it.w), cl((by(H) - it.y) / it.h)];
   if (box[2] - box[0] < 0.002 || box[3] - box[1] < 0.002) { if (!doc) return status("Trang này không nằm trong khung đang xem", 3000); box.splice(0, 4, 0, 0, 1, 1); } // trang chọn nằm ngoài màn hình: lấy cả trang
   if (doc && sel.size) { sel.clear(); applySelection(); }
-  if (setSlotView(f.id, f.slot, { doc: f.doc, page: f.page, box, mk: f.mk })) { status("Đã lưu vào ô " + slotNo(f.slot), 2500); if (wvCtx && wvCtx.id === f.id) { wvShow(); showCtx(null, true); } }
+  if (putSlotView(f.id, f.slot, { doc: f.doc, page: f.page, box, mk: f.mk }, f.idx)) { status("Đã lưu vào ô " + slotNo(f.slot), 2500); if (wvCtx && wvCtx.id === f.id) { wvShow(); showCtx(null, true); } }
 }
 let wvAway = false; // đang xem bố cục gốc, có 3 ô xem để quay về (Esc)
 function wvShow() { wvFrom = null; wvAway = false; if (!wvCtx) return; wvEl().classList.remove("hidden"); $("#wbsBoardBar").classList.add("hidden"); wvPlace(); renderSelBar(); }
@@ -1369,17 +1380,19 @@ function showCtx(ctx, keep) {
   W.querySelector(".wvt").textContent = ctx.title;
   const bar = W.querySelector(".wvbar"); bar.querySelectorAll("button").forEach((b) => b.remove());
   const B = (t, tip, fn, on) => { const b = el("button", on ? "on" : null, t); b.title = tip; b.onclick = fn; bar.appendChild(b); return b; };
-  if (canWrite) B(mkEdit ? "✎ Đang sửa ký hiệu" : "✎ Sửa ký hiệu", "Kéo để di chuyển, kéo góc để phóng/thu, ✕ để xoá; ＋ trên từng ô để thêm", () => setMk(true, !mkEdit), mkEdit);
-  B("▦ Bố cục gốc", "Xem bảng tài liệu gốc", () => wvHide(true));
+  // nút sửa ký hiệu / bố cục gốc đã chuyển xuống thanh từng ô (✎, ⤢); chỉ giữ ✕ đóng
   B("✕", "Đóng 3 ô xem", () => { wvCtx = null; wvHide(false); });
   picRedraws = []; W.classList.toggle("mkedit", mkEdit);
   for (const slot of ["board", "w1", "w2"]) {
-    // hình đã lưu (📌 / ⊹) đứng đầu, ◀ ▶ vẫn lướt được các trang mặc định còn lại
-    const v = slotView(ctx.id, slot), hid = new Set(slotHide(ctx.id, slot));
-    const list = (v ? [viewItem(v)].concat(D[slot].filter((d) => !(d.doc === v.doc && d.page === v.page))) : D[slot]).filter((d) => !hid.has(rgKey(d.doc, d.page)));
+    // ◀ ▶ lướt các hình của ô
+    // hình đã lưu (＋ / 📌) đứng đầu, sau đó các trang mặc định chưa bị 🗑
+    const sv = slotViews(ctx.id, slot), hid = new Set(slotHide(ctx.id, slot)), used = new Set(sv.map((v) => rgKey(v.doc, v.page)));
+    const list = sv.map(viewItem).concat(D[slot].filter((d) => !used.has(rgKey(d.doc, d.page)) && !hid.has(rgKey(d.doc, d.page))));
+    const k0 = wvFocus && wvFocus.slot === slot ? Math.min(wvFocus.i, list.length - 1) : 0;
     const host = W.querySelector(`.wvp[data-slot="${slot}"]`); host.innerHTML = "";
-    host.appendChild(pane(slot, list, seq, ctx, !!v || hid.size > 0));
+    host.appendChild(pane(slot, list, seq, ctx, sv.length > 0 || hid.size > 0, sv.length, Math.max(0, k0)));
   }
+  wvFocus = null;
   wvShow();
 }
 function pickSlot(ctx, slot) {
@@ -1387,13 +1400,16 @@ function pickSlot(ctx, slot) {
   regionMode = { id: ctx.id, slot }; wvHide(true); setTool("crop");
   status("Phóng bố cục gốc tới trang cần lấy rồi kéo khung chọn vùng (Esc để huỷ)", 8000);
 }
-function pane(slot, list, seq, ctx, own) {
+function pane(slot, list, seq, ctx, own, nSaved, k0) {
   const w = el("div", "pw"), h = el("div", "pwh"), body = el("div", "pwb"), inner = el("div", "pwi");
-  let k = 0, v = { x: 0, y: 0, s: 1 }, natW = 1, natH = 1, addMode = false;
-  const t = el("span", "pwt"), prev = el("button", null, "◀"), next = el("button", null, "▶"), pk = el("button", null, "⊹"), ad = el("button", null, "＋"), rs = el("button", null, "↺"), go = el("button", null, "⤢");
-  prev.title = "Trang trước"; next.title = "Trang sau"; go.title = "Mở trang này trên bố cục gốc"; pk.title = "Lấy vùng khác từ bố cục gốc vào ô này"; rs.title = "Trả ô này về mặc định";
-  ad.title = "Thêm ký hiệu: bấm rồi kéo khung trong ô"; ad.style.display = canWrite && ctx.kind === "item" ? "" : "none"; pk.style.display = canWrite ? "" : "none";
-  const sv = el("button", null, "📌"); sv.title = "Lưu khung đang xem làm vùng crop của ô này"; sv.style.display = canWrite ? "" : "none";
+  let k = k0 || 0, v = { x: 0, y: 0, s: 1 }, natW = 1, natH = 1, addMode = false;
+  // đoạn 1 – hình: ＋ thêm hình · 📌 lưu khung hình đang xem · 🗑 · ↺ · ⤢ | đoạn 2 – ký hiệu: ⬚ ghi ký hiệu · ✎ sửa ký hiệu
+  const t = el("span", "pwt"), prev = el("button", null, "◀"), next = el("button", null, "▶"), pk = el("button", null, "＋"), ad = el("button", null, "⬚"), rs = el("button", null, "↺"), go = el("button", null, "⤢");
+  prev.title = "Hình trước"; next.title = "Hình sau"; go.title = "Mở trang này trên bố cục gốc"; pk.title = "Thêm hình vào ô này: kéo khung trên bố cục gốc (◀ ▶ để lướt các hình)"; rs.title = "Trả ô này về mặc định (bỏ các hình đã thêm / đã xoá)";
+  ad.title = "Ghi ký hiệu: bấm rồi kéo khung trong ô"; ad.style.display = canWrite && ctx.kind === "item" ? "" : "none"; pk.style.display = canWrite ? "" : "none";
+  const me2 = el("button", mkEdit ? "on" : null, "✎"); me2.title = mkEdit ? "Đang sửa ký hiệu (bấm để tắt)" : "Sửa ký hiệu: kéo để di chuyển, kéo góc để phóng/thu, ✕ để xoá"; me2.style.display = canWrite ? "" : "none"; me2.onclick = () => setMk(true, !mkEdit);
+  const sep = el("span", "pwsep"); sep.style.display = canWrite ? "" : "none";
+  const sv = el("button", null, "📌"); sv.title = "Lưu khung đang xem cho hình này"; sv.style.display = canWrite ? "" : "none";
   sv.onclick = () => {
     const d = cur(); if (!d || !edOK()) return; const W = body.clientWidth, H = body.clientHeight, cl = (x) => Math.max(0, Math.min(1, x));
     // trang nằm giữa ô: trang chính, hoặc một trang lân cận đã kéo tới
@@ -1401,7 +1417,7 @@ function pane(slot, list, seq, ctx, own) {
     let t = { doc: d.doc, page: d.page, mk: d.mk, x: 0, y: 0, w: natW, h: natH };
     if (!(cx >= 0 && cx <= natW && cy >= 0 && cy <= natH)) { const n = nbs.find((q) => cx >= q.x && cx <= q.x + q.w && cy >= q.y && cy <= q.y + q.h); if (n) t = { doc: n.p.it.doc, page: n.p.it.page, x: n.x, y: n.y, w: n.w, h: n.h }; }
     const box = [cl((-v.x / v.s - t.x) / t.w), cl((-v.y / v.s - t.y) / t.h), cl(((W - v.x) / v.s - t.x) / t.w), cl(((H - v.y) / v.s - t.y) / t.h)].map((x) => Math.round(x * 1e4) / 1e4);
-    if (setSlotView(ctx.id, slot, { doc: t.doc, page: t.page, box, mk: t.mk })) { status(t.doc === d.doc && t.page === d.page ? "Đã lưu vùng đang xem cho ô này" : "Đã lưu trang mới cho ô này", 2500); showCtx(null, true); }
+    if (putSlotView(ctx.id, slot, { doc: t.doc, page: t.page, box, mk: t.mk }, k < nSaved ? k : -1)) { status(t.doc === d.doc && t.page === d.page ? "Đã lưu khung đang xem cho hình này" : "Đã đổi hình này sang trang mới", 2500); showCtx(null, true); }
   };
   /* trang lân cận theo bố cục gốc: kéo (pan) ra ngoài trang đang xem để thấy các bản vẽ bên cạnh */
   let nbs = [];
@@ -1444,7 +1460,7 @@ function pane(slot, list, seq, ctx, own) {
     nbLazy();
   };
   const dl = el("button", null, "🗑"); dl.title = "Xoá trang đang xem khỏi ô này (↺ để lấy lại)"; dl.style.display = canWrite ? "" : "none";
-  h.append(prev, t, next, sv, pk, ad, dl, rs, go); body.appendChild(inner); w.append(h, body);
+  h.append(prev, t, next, pk, sv, dl, rs, go, sep, ad, me2); body.appendChild(inner); w.append(h, body);
   rs.style.display = own && canWrite ? "" : "none";
   const cur = () => list[k];
   const tagPg = (d) => d.mk === "tag" || pageIsTag(d.doc, d.page);
@@ -1472,7 +1488,7 @@ function pane(slot, list, seq, ctx, own) {
   };
   const load = async () => {
     const many = list.length > 1; prev.style.display = next.style.display = t.style.display = many ? "" : "none";
-    if (!list.length) { go.style.display = dl.style.display = "none"; inner.innerHTML = ""; inner.style.transform = ""; inner.appendChild(el("div", "pwload wrap", canWrite ? "Ô trống. Bấm ⊹ rồi kéo khung trên bố cục gốc để lấy hình vào ô này." : "Ô trống.")); return; }
+    if (!list.length) { go.style.display = dl.style.display = "none"; inner.innerHTML = ""; inner.style.transform = ""; inner.appendChild(el("div", "pwload wrap", canWrite ? "Ô trống. Bấm ＋ rồi kéo khung trên bố cục gốc để thêm hình vào ô này." : "Ô trống.")); return; }
     const d = cur(); go.style.display = ""; t.textContent = k + 1 + "/" + list.length; prev.disabled = k === 0; next.disabled = k === list.length - 1;
     inner.innerHTML = ""; inner.style.transform = ""; inner.appendChild(el("div", "pwload", "Đang tải hình…"));
     let node, upgrade = false;
@@ -1505,12 +1521,16 @@ function pane(slot, list, seq, ctx, own) {
   rs.onclick = () => { setSlotView(ctx.id, slot, null); setSlotHide(ctx.id, slot, []); showCtx(null, true); };
   // 🗑 xoá trang đang xem khỏi ô này (chỉ bỏ khỏi ô, không gỡ bản vẽ khỏi hạng mục; ↺ để lấy lại)
   dl.onclick = () => {
-    const d = cur(); if (!d || !edOK()) return; const key = rgKey(d.doc, d.page), sv0 = slotView(ctx.id, slot);
-    if (sv0 && sv0.doc === d.doc && sv0.page === d.page) setSlotView(ctx.id, slot, null);
-    const arr = slotHide(ctx.id, slot).slice(); if (!arr.includes(key)) arr.push(key);
-    if (setSlotHide(ctx.id, slot, arr)) { status("Đã xoá trang khỏi ô " + slotNo(slot) + " · ↺ để lấy lại", 3000); showCtx(null, true); }
+    const d = cur(); if (!d || !edOK()) return; const key = rgKey(d.doc, d.page);
+    if (k < nSaved) { // hình đã thêm: bỏ khỏi danh sách đã lưu
+      const a = slotViews(ctx.id, slot).slice(); a.splice(k, 1); setSlotView(ctx.id, slot, a.length ? a : null);
+      if (a.some((x) => rgKey(x.doc, x.page) === key)) { wvFocus = { slot, i: Math.max(0, k - 1) }; status("Đã xoá hình khỏi ô " + slotNo(slot), 3000); return showCtx(null, true); }
+    }
+    const arr = slotHide(ctx.id, slot).slice(); if (!arr.includes(key)) arr.push(key); // trang mặc định cùng trang: ẩn luôn
+    wvFocus = { slot, i: Math.max(0, k - 1) };
+    if (setSlotHide(ctx.id, slot, arr)) { status("Đã xoá hình khỏi ô " + slotNo(slot) + " · ↺ để lấy lại", 3000); showCtx(null, true); }
   };
-  go.onclick = () => { const d = cur(); wvFrom = { id: ctx.id, slot, doc: d.doc, page: d.page, mk: d.mk }; wvHide(true); renderSelBar(); goPage(d.doc, d.page, d.crop ? [d.crop] : ctx.items.flatMap((it) => boxesOn(it, d.doc, d.page)), true); };
+  go.onclick = () => { const d = cur(); wvFrom = { id: ctx.id, slot, doc: d.doc, page: d.page, mk: d.mk, idx: k < nSaved ? k : -1 }; wvHide(true); renderSelBar(); goPage(d.doc, d.page, d.crop ? [d.crop] : ctx.items.flatMap((it) => boxesOn(it, d.doc, d.page)), true); };
   body.addEventListener("wheel", (e) => { e.preventDefault(); const r = body.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top, ns = Math.min(8, Math.max(0.004, v.s * Math.exp(-e.deltaY * 0.0015))); v.x = cx - (cx - v.x) * (ns / v.s); v.y = cy - (cy - v.y) * (ns / v.s); v.s = ns; ap(); }, { passive: false });
   body.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return; e.preventDefault(); body.setPointerCapture(e.pointerId); body.classList.add("panning");
@@ -2628,7 +2648,7 @@ async function cropDone(d) {
   if (r[2] - r[0] < 0.01 || r[3] - r[1] < 0.01) return status("Vùng cắt quá nhỏ", 2500);
   if (regionMode) { // lấy vùng từ bố cục gốc vào 1 trong 3 ô xem
     const { id, slot } = regionMode; setTool("select");
-    if (setSlotView(id, slot, { doc: it.doc, page: it.page, box: r.map((v) => Math.round(v * 1e4) / 1e4) })) { if (wvCtx && wvCtx.id === id) showCtx(null, true); status("Đã lấy vùng vào ô", 2500); }
+    if (putSlotView(id, slot, { doc: it.doc, page: it.page, box: r.map((v) => Math.round(v * 1e4) / 1e4) }, -1)) { if (wvCtx && wvCtx.id === id) showCtx(null, true); status("Đã thêm hình vào ô " + slotNo(slot), 2500); }
     return;
   }
   const target = cropTarget || wbsCur, fromPopup = cropFromPopup; cropTarget = null; cropFromPopup = false; setTool("select");
